@@ -112,6 +112,14 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( paths[ 1 ] ).toBe( "/org/lucee/mssql-jdbc-extension/4.0.2206.100/mssql-jdbc-extension-4.0.2206.100.lex" );
 			});
 
+			it( title="net.sourceforge.jtds 1.3.1 and jtds 1.3.1 are in org.lucee:jtds-jdbc-extension (lexBundles.json)", body=function() {
+				var matcher = new services.legacy.MavenMatcher();
+				expect( matcher.lexSearchPaths( "net.sourceforge.jtds", "1.3.1" )[ 1 ] )
+					.toBe( "/org/lucee/jtds-jdbc-extension/1.3.1/jtds-jdbc-extension-1.3.1.lex" );
+				expect( matcher.lexSearchPaths( "jtds", "1.3.1" )[ 1 ] )
+					.toBe( "/org/lucee/jtds-jdbc-extension/1.3.1/jtds-jdbc-extension-1.3.1.lex" );
+			});
+
 			it( title="redis.extension 2.9.0.3-BETA is in org.lucee:redis-extension", body=function() {
 				expect( new services.legacy.MavenMatcher().lexSearchPaths( "redis.extension", "2.9.0.3-BETA" ) )
 					.toInclude( "/org/lucee/redis-extension/2.9.0.3-BETA/redis-extension-2.9.0.3-BETA.lex" );

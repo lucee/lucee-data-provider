@@ -19,6 +19,7 @@
     "bcprov-lts8on": { "artifact": "bcprov-lts8on", "group": "org.bouncycastle" },
     "bctls-lts8on": { "artifact": "bctls-lts8on", "group": "org.bouncycastle" },
     "bcutil-lts8on": { "artifact": "bcutil-lts8on", "group": "org.bouncycastle" },
+    "bcprov": { "artifact": "bcprov-jdk18on", "group": "org.bouncycastle" },
     "bcprov.jdk14": { "artifact": "bcprov-jdk14", "group": "org.bouncycastle" },
     "bouncycastle.prov": { "artifact": "bcprov-jdk18on", "group": "org.bouncycastle" },
     "bouncycastle.mail": { "artifact": "bcmail-jdk18on", "group": "org.bouncycastle" },

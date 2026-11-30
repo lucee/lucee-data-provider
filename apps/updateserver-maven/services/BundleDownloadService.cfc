@@ -19,6 +19,14 @@ component accessors=true {
 	variables._lookupCache = {};
 	// the .lex files this instance has unpacked into the bundle cache: url > true
 	variables._lexDone     = {};
+	// jars of each unpacked .lex: url > [ { bundleName, bundleVersion } ]
+	variables._lexJars     = {};
+	// known Bundle-SymbolicName synonyms for the same driver jar (the published
+	// jtds-jdbc-extension 1.3.1 lex still uses BSN "jtds"; Lucee asks for net.sourceforge.jtds)
+	variables._bundleNameAliases = {
+		  "jtds": [ "net.sourceforge.jtds" ]
+		, "net.sourceforge.jtds": [ "jtds" ]
+	};
 
 	/**
 	 * Attempt to locate an osgi bundle file
@@ -357,13 +365,15 @@ component accessors=true {
 	 * listing by file name), unpack each one at most once per instance, put every OSGi jar of it into the bundle
 	 * cache under its Bundle-SymbolicName and Bundle-Version (never overwriting), and answer the requested one.
 	 * Requests for the jars of one .lex wait for one unpack (a named lock), the ones waiting find the jars in the
-	 * cache. "latest" is not looked up in .lex files.
+	 * cache. For version "latest", the newest jar of that symbolic name (or a synonym) in the unpacked lex is
+	 * returned, and remembered under the "latest" lookup key for an hour.
 	 */
 	private struct function _fromLex( required string bundleName, required string bundleVersion ) {
-		if ( !getLexFallback() || arguments.bundleVersion == "latest" || !_hasBundleCache() ) {
+		if ( !getLexFallback() || !_hasBundleCache() ) {
 			return {};
 		}
-		if ( !Len( getBundleCache().objectName( arguments.bundleName, arguments.bundleVersion ) ) ) {
+		var isLatest = arguments.bundleVersion == "latest";
+		if ( !isLatest && !Len( getBundleCache().objectName( arguments.bundleName, arguments.bundleVersion ) ) ) {
 			return {};
 		}
 
@@ -371,20 +381,86 @@ component accessors=true {
 			if ( !StructKeyExists( variables._lexDone, lexUrl ) ) {
 				lock name="lucee-bundle-lex-#Hash( lexUrl, "MD5" )#" type="exclusive" timeout=( getLexTimeout() * 2 ) throwOnTimeout=false {
 					// another request may have unpacked it while this one waited
-					if ( !StructKeyExists( variables._lexDone, lexUrl ) && _unpackLexToCache( lexUrl, arguments.bundleName, arguments.bundleVersion ) ) {
-						if ( StructCount( variables._lexDone ) >= 1000 ) {
-							variables._lexDone = {};
+					if ( !StructKeyExists( variables._lexDone, lexUrl ) ) {
+						var unpacked = _unpackLexToCache( lexUrl, arguments.bundleName, arguments.bundleVersion );
+						if ( unpacked.ok ) {
+							if ( StructCount( variables._lexDone ) >= 1000 ) {
+								variables._lexDone = {};
+								variables._lexJars = {};
+							}
+							variables._lexDone[ lexUrl ] = true;
+							variables._lexJars[ lexUrl ] = unpacked.jars;
 						}
-						variables._lexDone[ lexUrl ] = true;
 					}
 				}
 			}
-			var found = _fromBundleCache( arguments.bundleName, arguments.bundleVersion );
+			var found = isLatest
+				? _latestFromLexJars( arguments.bundleName, variables._lexJars[ lexUrl ] ?: [] )
+				: _fromBundleCacheOrAlias( arguments.bundleName, arguments.bundleVersion );
 			if ( StructCount( found ) ) {
 				return found;
 			}
 		}
 		return {};
+	}
+
+	// exact cache lookup, then known Bundle-SymbolicName synonyms at the same version
+	private struct function _fromBundleCacheOrAlias( required string bundleName, required string bundleVersion ) {
+		var found = _fromBundleCache( arguments.bundleName, arguments.bundleVersion );
+		if ( StructCount( found ) ) {
+			return found;
+		}
+		for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
+			found = _fromBundleCache( aliasName, arguments.bundleVersion );
+			if ( StructCount( found ) ) {
+				// remember under the requested name so the next lookup does not unpack again
+				_put( _getCacheKey( arguments.bundleName, arguments.bundleVersion ), found );
+				return found;
+			}
+		}
+		return {};
+	}
+
+	private array function _bundleAliases( required string bundleName ) {
+		return variables._bundleNameAliases[ arguments.bundleName ] ?: [];
+	}
+
+	/**
+	 * After a .lex has been unpacked, pick the newest jar whose Bundle-SymbolicName is the requested name or a
+	 * synonym, and remember that result under version "latest" for an hour. The returned struct keeps the resolved
+	 * name and version, so the download can read the jar from the bundle cache.
+	 */
+	private struct function _latestFromLexJars( required string bundleName, required array jars ) {
+		var names = [ arguments.bundleName ];
+		for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
+			ArrayAppend( names, aliasName );
+		}
+		var bestName = "";
+		var bestVer  = "";
+		var bestSort = "";
+		for ( var jar in arguments.jars ) {
+			if ( !ArrayFindNoCase( names, jar.bundleName ) ) {
+				continue;
+			}
+			var sort = services.VersionUtils::sortableVersionString( jar.bundleVersion );
+			var preferExact = ( jar.bundleName == arguments.bundleName && bestName != arguments.bundleName );
+			if ( !Len( bestSort ) || sort > bestSort || ( sort == bestSort && preferExact ) ) {
+				bestName = jar.bundleName;
+				bestVer  = jar.bundleVersion;
+				bestSort = sort;
+			}
+		}
+		if ( !Len( bestVer ) ) {
+			return {};
+		}
+		var found = _fromBundleCache( bestName, bestVer );
+		if ( !StructCount( found ) ) {
+			return {};
+		}
+		var remembered = Duplicate( found );
+		remembered.cacheExpires = DateAdd( "h", 1, Now() );
+		_put( _getCacheKey( arguments.bundleName, "latest" ), remembered );
+		return found;
 	}
 
 	private array function _lexCandidates( required string bundleName, required string bundleVersion ) {
@@ -424,10 +500,10 @@ component accessors=true {
 
 	/**
 	 * Download (or open, for a local path) a .lex, read the manifest of every jar in it and put the OSGi bundles into
-	 * the bundle cache, the requested one first. Nothing is kept on the disk of the instance. Returns whether the
-	 * .lex could be read.
+	 * the bundle cache, the requested one first. Nothing is kept on the disk of the instance. Returns { ok, jars },
+	 * where jars is [ { bundleName, bundleVersion } ] of the bundles that were stored.
 	 */
-	private boolean function _unpackLexToCache( required string lexUrl, required string bundleName, required string bundleVersion ) {
+	private struct function _unpackLexToCache( required string lexUrl, required string bundleName, required string bundleVersion ) {
 		var lexFile    = arguments.lexUrl;
 		var downloaded = false;
 
@@ -436,7 +512,7 @@ component accessors=true {
 			downloaded = Len( lexFile ) > 0;
 		}
 		if ( !Len( lexFile ) || !FileExists( lexFile ) ) {
-			return false;
+			return { ok=false, jars=[] };
 		}
 
 		var ok   = false;
@@ -451,9 +527,11 @@ component accessors=true {
 			_deleteQuietly( lexFile );
 		}
 
+		var meta = [];
 		for ( var jar in jars ) {
 			try {
 				getBundleCache().put( jar.bundleName, jar.bundleVersion, jar.file );
+				ArrayAppend( meta, { bundleName=jar.bundleName, bundleVersion=jar.bundleVersion } );
 			} catch ( any e ) {
 				SystemOutput( "Could not put [#jar.bundleName#] [#jar.bundleVersion#] of [#arguments.lexUrl#] into the bundle cache: #e.message#", true );
 			}
@@ -462,7 +540,7 @@ component accessors=true {
 		if ( ok ) {
 			SystemOutput( "Bundle cache: #ArrayLen( jars )# bundle jar(s) of [#arguments.lexUrl#]", true );
 		}
-		return ok;
+		return { ok=ok, jars=meta };
 	}
 
 	// the OSGi jars of a .lex as temp files: [ { bundleName, bundleVersion, file } ], the requested bundle first
