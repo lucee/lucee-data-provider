@@ -36,6 +36,8 @@ component {
 		application.servicesError         = "";
 		application.servicesFailedAt      = 0;
 		application.servicesLoading       = false;
+		// in-memory request limits, used from the first request, before the other services are ready
+		application.floodControl          = new services.FloodControl();
 		// the serialised listings, in memory (see services.InfoListingCache): the extension /info, and the core
 		// update /info/{version} and /list (one entry per version asked for, so more of them)
 		application.infoListingCache      = new services.InfoListingCache();
@@ -157,6 +159,8 @@ component {
 			abort;
 		}
 
+		_rejectFloodIfNeeded( requestedPath );
+
 		// only while the services are not ready: a failed load is started again, and a REST request is answered
 		// with 503 right away instead of waiting for the load (clients retry, and /ready/ keeps new instances out
 		// of rotation until this is no longer the case)
@@ -170,6 +174,36 @@ component {
 				echo( "The provider is starting, try again in a moment" );
 				abort;
 			}
+		}
+	}
+
+	/**
+	 * 429 with Retry-After when one IP has asked for the same path too often,
+	 * see services.FloodControl. /healthcheck/, /ready/ and /warmup/ are not
+	 * counted. An error in the check itself never fails the request.
+	 */
+	private void function _rejectFloodIfNeeded( required string requestedPath ) {
+		var flood = application.floodControl ?: "";
+		if ( !IsObject( flood ) ) {
+			return;
+		}
+
+		try {
+			if ( flood.isSkippedPath( arguments.requestedPath ) ) {
+				return;
+			}
+			var decision = flood.check();
+			if ( decision.allowed ) {
+				return;
+			}
+			var retryAfter = Max( 1, Int( decision.retryAfter ) );
+			content reset=true type="text/plain";
+			header statuscode=429 statustext="Too Many Requests";
+			header name="Retry-After" value=retryAfter;
+			echo( "Too Many Requests" );
+			abort;
+		} catch ( any e ) {
+			SystemOutput( "FLOOD_CONTROL error: #e.message#", true );
 		}
 	}
 
