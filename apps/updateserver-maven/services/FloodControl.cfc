@@ -53,7 +53,7 @@ component {
 			return _allow();
 		}
 
-		var client = Len( arguments.ip ) ? arguments.ip : clientIp();
+		var srcIp = Len( arguments.ip ) ? arguments.ip : clientIp();
 		var reqPath = _pathKey( Len( arguments.path ) ? arguments.path : requestPath() );
 
 		if ( isSkippedPath( reqPath ) ) {
@@ -61,7 +61,7 @@ component {
 		}
 
 		var now   = _now();
-		var key   = _key( client, reqPath );
+		var key   = _key( srcIp, reqPath );
 		var entry = _entryFor( key, now );
 		if ( IsNull( entry ) || !IsStruct( entry ) ) {
 			// the map is at its cap: fail open rather than block a new key
@@ -90,7 +90,7 @@ component {
 			if ( prev <= now ) {
 				if ( entry.blockedUntil.compareAndSet( prev, JavaCast( "long", until ) ) ) {
 					if ( entry.logged.compareAndSet( JavaCast( "int", 0 ), JavaCast( "int", 1 ) ) ) {
-						_logBlock( client, reqPath, n, _retryAfterSeconds( until, now ) );
+						_logBlock( srcIp, reqPath, n, _retryAfterSeconds( until, now ) );
 					}
 				} else {
 					until = entry.blockedUntil.get();
@@ -288,9 +288,9 @@ component {
 	}
 
 	private string function _key( required string ip, required string path ) {
-		var client = Len( Trim( arguments.ip ) ) ? Trim( arguments.ip ) : "-";
+		var srcIp = Len( Trim( arguments.ip ) ) ? Trim( arguments.ip ) : "-";
 
-		return client & Chr( 31 ) & arguments.path;
+		return srcIp & Chr( 31 ) & arguments.path;
 	}
 
 	private string function _pathKey( required string path ) {
