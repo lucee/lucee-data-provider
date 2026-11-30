@@ -256,21 +256,43 @@ or map domains from CI.
 None. Do not set `S3_EXTENSION_ACCESS_KEY_ID`, `S3_EXTENSION_SECRET_KEY`
 or `SENTRY_DSN`. The image does not install the S3 or Sentry extensions.
 
-### 2. Cloud Build trigger (optional to switch)
+### 2. Cloud Build trigger
 
 The existing trigger
 [`b40e43f4-fd52-45bf-800e-31657819f623`](https://console.cloud.google.com/cloud-build/triggers;region=global/edit/b40e43f4-fd52-45bf-800e-31657819f623?project=fine-way-396107)
-builds `apps/updateserver/Dockerfile`. That file now produces the same
-image as `apps/updateserver-maven/Dockerfile` (it copies
-`apps/updateserver-maven` into the image), so **switching the trigger is
-optional**. Pixl8 does not use `apps/updateserver/Dockerfile`; it builds
-`devops/Dockerfile.update`. If you do want the trigger path to match the
-app directory, change it to `-f apps/updateserver-maven/Dockerfile` (or
-to `--config apps/updateserver-maven/cloudbuild.yaml`). This repository
-does not change the trigger or add a deploy job.
+used to build `apps/updateserver/Dockerfile` (which produces the same
+image) and deploy with steps that live only in the GCP console, so a
+manual `--cpu-throttling` on the service was not pinned in git. Point
+the trigger at `apps/updateserver-maven/cloudbuild.yaml` so every deploy
+from `main` sets request-based billing explicitly.
 
-Set the trigger's **included files** filter so only changes to this app
-build and deploy a new revision (every new revision has a cold start):
+`cloudbuild.yaml` builds the image and then runs:
+
+```sh
+gcloud run services update lucee-update \
+  --region europe-west1 \
+  --image "$IMG" \
+  --cpu-throttling \
+  --min-instances=0
+```
+
+`--cpu-throttling` is request-based billing (CPU only while a request is
+handled). `--min-instances=0` lets the service scale to zero. The update
+command only changes the image and those two flags; probes, env vars, the
+`/download` volume, CPU, memory and `--cpu-boost` stay as they are on
+the service. Never use `--no-cpu-throttling` or
+`gcloud run services replace` for this service: a full YAML replace can
+drop the volume, the probes and this billing setting.
+
+One-time console steps (this repository cannot edit the trigger):
+
+1. Open the trigger link above (Cloud Build → Triggers → `b40e43f4` → Edit).
+2. Under **Configuration**, choose **Cloud Build configuration file (yaml or json)**.
+3. Set the file location to `apps/updateserver-maven/cloudbuild.yaml` (repository root).
+4. If there is a separate "Deploy to Cloud Run" checkbox, or an inline
+   `gcloud run deploy` / `services replace` step, remove it, otherwise
+   each push would roll out twice. This file already updates the service.
+5. Leave the **included files** filter as:
 
 ```text
 apps/updateserver-maven/**
@@ -278,7 +300,44 @@ apps/updateserver/Dockerfile
 devops/.CFconfig-update.json5
 ```
 
-Manual build from the repo root, after this PR is on `main`:
+6. Save the trigger. The next merge to `main` that matches the filter
+   will deploy with the flags. To pin billing immediately, without
+   waiting for a merge:
+
+```sh
+gcloud run services update lucee-update \
+  --project fine-way-396107 \
+  --region europe-west1 \
+  --cpu-throttling \
+  --min-instances=0
+```
+
+After the first deploy from this file, confirm:
+
+```sh
+gcloud run services describe lucee-update \
+  --region europe-west1 --project fine-way-396107 \
+  --format="value(status.latestReadyRevisionName,spec.template.metadata.annotations)"
+```
+
+You should see `run.googleapis.com/cpu-throttling=true` and
+`autoscaling.knative.dev/minScale=0`.
+
+Background refreshes (`ext-meta-refresh`, listing-cache refresh,
+core-versions refresh, Jira `fetch-issues`) already start from a
+request, serve the stale copy, and finish in a thread. They do not run
+on a timer while the instance is idle. With request-based billing those
+threads only get CPU while a request (or a probe) is in flight. A long
+refresh under only short requests could then still be running when the
+15-minute "dead thread" timeout fires and a new refresh is started. If
+listings stay stale for more than 15 minutes, add a Cloud Scheduler GET
+of a `/rest/` path (not `/healthcheck/` or `/ready/`, which are a
+separate Lucee application) every five minutes, or switch the stale path
+to a synchronous refresh on the request. Neither is in this change.
+
+Manual build from the repo root, after this PR is on `main`. This
+command also deploys (`_DEPLOY` defaults to `true`); add `_DEPLOY=false`
+to the substitutions to only build and push the image:
 
 ```sh
 PROJECT=fine-way-396107
@@ -299,8 +358,10 @@ gcloud builds submit --project "$PROJECT" --region "$REGION" \
 short. The first request that needs Maven metadata can still take a
 couple of minutes when the cache is empty; later revisions are fast
 because listings, the shared download8 cache and Maven indexes live on the bucket. `--min-instances 0`
-is fine while testing; once the domains point here, `--min-instances 1`
-avoids a cold start on a Lucee "check for updates".
+is the production setting (scale to zero, with request-based billing).
+`--min-instances 1` would avoid a cold start on a Lucee "check for
+updates", but it keeps an instance reserved; leave it at 0 unless that
+is wanted.
 
 ```sh
 gcloud run deploy "$SERVICE" \
@@ -313,6 +374,7 @@ gcloud run deploy "$SERVICE" \
   --memory 2Gi \
   --timeout 300 \
   --cpu-boost \
+  --cpu-throttling \
   --min-instances 0 \
   --max-instances 4 \
   --startup-probe=httpGetPath=/ready/,periodSeconds=10,timeoutSeconds=5,failureThreshold=23,initialDelaySeconds=10 \
@@ -325,8 +387,10 @@ Cloud Storage FUSE, the same mapping as the download8 service) so the
 shared version/extension cache, listing JSON, Maven indexes and extension
 meta survive restarts and are shared with download8 and between instances.
 Both services must point `CACHE_DIRECTORY` at that same folder.
-`cloudbuild.yaml` only builds the image; the volume and the environment
-variables are set on the service.
+`cloudbuild.yaml` builds the image and updates the service with
+`--cpu-throttling` and `--min-instances=0`. The volume, the environment
+variables, the probes, CPU, memory and `--cpu-boost` are set on the
+service and are left as they are.
 
 The image sets `LUCEE_JAVA_OPTS=-Xms256m -Xmx1200m` (Tomcat's `setenv.sh`
 copies that into `CATALINA_OPTS`). The base Lucee image defaults to a
