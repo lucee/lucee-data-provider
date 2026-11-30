@@ -116,12 +116,62 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( matcher.lexLookups ).toBe( 1 );
 			});
 
-			it( title="no lex lookup for latest, without a bundle cache or with the fallback off", body=function() {
+			it( title="no lex lookup without a bundle cache or with the fallback off", body=function() {
 				var matcher = _matcher();
-				expect( _svc( new ldev6953.BundleCacheMemoryStub(), matcher ).findBundle( "org.lucee.test.extension", "latest" ).cacheObject ?: "" ).toBe( "" );
 				expect( _svc( NullValue(), matcher ).findBundle( "org.lucee.test.extension", "1.2.3.4-SNAPSHOT" ).cacheObject ?: "" ).toBe( "" );
 				expect( _svc( new ldev6953.BundleCacheMemoryStub(), matcher, false ).findBundle( "org.lucee.test.extension", "1.2.3.4-SNAPSHOT" ).cacheObject ?: "" ).toBe( "" );
 				expect( matcher.lexLookups ).toBe( 0 );
+			});
+
+			it( title="latest unpacks the lex and answers the newest jar of that symbolic name", body=function() {
+				var cache   = new ldev6953.BundleCacheMemoryStub();
+				var matcher = _matcher();
+				var svc     = _svc( cache, matcher );
+
+				var b = svc.findBundle( "org.lucee.test.extension", "latest" );
+				expect( b.name ).toBe( "org.lucee.test.extension" );
+				expect( b.version ).toBe( "1.2.3.4-SNAPSHOT" );
+				expect( b.cacheObject ).toBe( "provider/bundles/org.lucee.test.extension-1.2.3.4-SNAPSHOT.jar" );
+				expect( matcher.lexLookups ).toBe( 1 );
+
+				var again = svc.findBundle( "org.lucee.test.extension", "latest" );
+				expect( again.version ).toBe( "1.2.3.4-SNAPSHOT" );
+				expect( matcher.lexLookups ).toBe( 1 );
+			});
+
+			it( title="latest of a lex with two versions of the same bundle is the newer one", body=function() {
+				var lexFile = GetTempDirectory() & "bundle-lex-latest-" & CreateUniqueId() & ".lex";
+				try {
+					_writeLex( lexFile, [
+						  { path="jars/image.extension-3.0.0.9.jar", manifest={ "Bundle-SymbolicName"="image.extension", "Bundle-Version"="3.0.0.9" } }
+						, { path="jars/image.extension-3.1.0.23.jar", manifest={ "Bundle-SymbolicName"="image.extension", "Bundle-Version"="3.1.0.23" } }
+					] );
+					var cache   = new ldev6953.BundleCacheMemoryStub();
+					var matcher = new ldev6953.BundleLexMatcherStub( lexFile, [ "image.extension" ] );
+					var b = _svc( cache, matcher ).findBundle( "image.extension", "latest" );
+					expect( b.name ).toBe( "image.extension" );
+					expect( b.version ).toBe( "3.1.0.23" );
+					expect( b.cacheObject ).toBe( "provider/bundles/image.extension-3.1.0.23.jar" );
+				} finally {
+					if ( FileExists( lexFile ) ) FileDelete( lexFile );
+				}
+			});
+
+			it( title="net.sourceforge.jtds is served from a lex whose jar still uses Bundle-SymbolicName jtds", body=function() {
+				var lexFile = GetTempDirectory() & "jtds-lex-" & CreateUniqueId() & ".lex";
+				try {
+					_writeLex( lexFile, [
+						{ path="jars/jtds-1-3-1.jar", manifest={ "Bundle-SymbolicName"="jtds", "Bundle-Version"="1.3.1" } }
+					] );
+					var cache   = new ldev6953.BundleCacheMemoryStub();
+					var matcher = new ldev6953.BundleLexMatcherStub( lexFile, [ "net.sourceforge.jtds" ] );
+					var b = _svc( cache, matcher ).findBundle( "net.sourceforge.jtds", "1.3.1" );
+					expect( b.name ).toBe( "jtds" );
+					expect( b.version ).toBe( "1.3.1" );
+					expect( b.cacheObject ).toBe( "provider/bundles/jtds-1.3.1.jar" );
+				} finally {
+					if ( FileExists( lexFile ) ) FileDelete( lexFile );
+				}
 			});
 
 		});

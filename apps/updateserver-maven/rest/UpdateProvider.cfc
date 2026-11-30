@@ -545,8 +545,9 @@ component {
 		// a .lex is not an OSGi bundle
 		var bundleUrl = Len( bundle.url ?: "" ) && ListLast( ListFirst( bundle.url, "?" ), "." ) != "lex" ? bundle.url : "";
 		if ( !Len( bundleUrl ) && Len( bundle.cacheObject ?: "" ) ) {
-			// extracted from an extension .lex, in the bundle cache bucket that has no public URL
-			return _serveCachedBundle( arguments.bundleName, arguments.bundleVersion );
+			// extracted from an extension .lex, in the bundle cache bucket that has no public URL.
+			// Use the resolved name and version (a "latest" request, or a BSN synonym, is not the cache key).
+			return _serveCachedBundle( bundle.name ?: arguments.bundleName, bundle.version ?: arguments.bundleVersion );
 		}
 		if ( !Len( bundleUrl ) ) {
 			_doBundle404( argumentCollection=arguments );

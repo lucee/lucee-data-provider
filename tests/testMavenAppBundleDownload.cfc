@@ -76,6 +76,23 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( names ).toInclude( "org.lucee.chart.extension-2.0.0.1.lex" );
 			});
 
+			it( title="maps the bcprov OSGi bundle to Maven Central org.bouncycastle:bcprov-jdk18on", body=function() {
+				var mappings = DeserializeJSON( FileRead( variables.mappingsFile ) );
+
+				expect( mappings ).toHaveKey( "bcprov" );
+				expect( mappings.bcprov.group ).toBe( "org.bouncycastle" );
+				expect( mappings.bcprov.artifact ).toBe( "bcprov-jdk18on" );
+			});
+
+			it( title="extensionFileNamesForBundle maps net.sourceforge.jtds and jtds to jtds-jdbc-extension-1.3.1.lex", body=function() {
+				var reader = new services.ExtensionMetadataReader();
+
+				expect( reader.extensionFileNamesForBundle( "net.sourceforge.jtds", "1.3.1" ) )
+					.toInclude( "jtds-jdbc-extension-1.3.1.lex" );
+				expect( reader.extensionFileNamesForBundle( "jtds", "1.3.1" ) )
+					.toInclude( "jtds-jdbc-extension-1.3.1.lex" );
+			});
+
 		});
 	}
 

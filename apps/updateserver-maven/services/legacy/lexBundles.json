@@ -1,3 +1,5 @@
 {
-	"mssqljdbc4": [ "mssql-jdbc-extension" ]
+	"mssqljdbc4": [ "mssql-jdbc-extension" ],
+	"jtds": [ "jtds-jdbc-extension" ],
+	"net.sourceforge.jtds": [ "jtds-jdbc-extension" ]
 }

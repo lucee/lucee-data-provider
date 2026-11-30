@@ -588,6 +588,11 @@ component accessors=true {
 			ArrayAppend( prefixes, Replace( shortName, "-", ".", "all" ) );
 		}
 
+		// a bundle that ships inside an extension of another name (lexBundles.json)
+		for ( var art in _lexBundleArtifacts( arguments.bundleName ) ) {
+			ArrayAppend( prefixes, art );
+		}
+
 		var out  = [];
 		var seen = {};
 		for ( var prefix in prefixes ) {
@@ -598,6 +603,15 @@ component accessors=true {
 		}
 
 		return out;
+	}
+
+	// artifacts listed for this bundle in lexBundles.json (same file as MavenMatcher)
+	private array function _lexBundleArtifacts( required string bundleName ) {
+		if ( !StructKeyExists( variables, "_lexBundles" ) ) {
+			var path = GetDirectoryFromPath( GetCurrentTemplatePath() ) & "legacy/lexBundles.json";
+			variables._lexBundles = FileExists( path ) ? DeserializeJSON( FileRead( path ) ) : {};
+		}
+		return variables._lexBundles[ arguments.bundleName ] ?: [];
 	}
 
 // PRIVATE HELPERS
