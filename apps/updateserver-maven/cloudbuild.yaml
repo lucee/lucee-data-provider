@@ -1,18 +1,53 @@
-# Build the Cloud Run image of the Maven-only REST update/extension provider.
+# Build the Cloud Run image of the Maven-only REST update/extension provider
+# and roll it out to the lucee-update service.
 # Run from the repository root (see README.md):
 #   gcloud builds submit --project fine-way-396107 \
 #     --config apps/updateserver-maven/cloudbuild.yaml \
 #     --substitutions=_IMAGE=europe-west1-docker.pkg.dev/fine-way-396107/cloud-run-source-deploy/lucee-update:TAG \
 #     .
+# Add _DEPLOY=false to the substitutions to only build and push the image.
 #
-# The existing Cloud Build trigger b40e43f4-fd52-45bf-800e-31657819f623 must
-# be switched to `-f apps/updateserver-maven/Dockerfile` (Michael does that).
-# This file does not deploy the service and does not touch the Pixl8 CI jobs.
+# Cloud Build trigger b40e43f4-fd52-45bf-800e-31657819f623 should use this
+# file (Configuration: "Cloud Build configuration file", location
+# apps/updateserver-maven/cloudbuild.yaml), so every deploy from main pins
+# the billing settings below. This file does not touch the Pixl8 CI jobs.
+#
+# The deploy step uses `gcloud run services update`, which only changes the
+# image and the flags given here; probes, env vars, the /download volume,
+# CPU, memory and scaling limits stay as they are on the service.
+# --cpu-throttling = request-based billing (CPU only while a request is
+# handled); --min-instances=0 lets the service scale to zero. Never use
+# --no-cpu-throttling or `gcloud run services replace` for this service.
 substitutions:
   _IMAGE: europe-west1-docker.pkg.dev/fine-way-396107/cloud-run-source-deploy/lucee-update:latest
+  _SERVICE: lucee-update
+  _REGION: europe-west1
+  _DEPLOY: "true"
+options:
+  substitution_option: ALLOW_LOOSE
 steps:
-  - name: gcr.io/cloud-builders/docker
+  - id: build
+    name: gcr.io/cloud-builders/docker
     args: ["build", "-t", "${_IMAGE}", "-f", "apps/updateserver-maven/Dockerfile", "."]
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "${_IMAGE}"]
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ "${_DEPLOY}" != "true" ]; then
+          echo "_DEPLOY=${_DEPLOY}: image pushed, service not updated"
+          exit 0
+        fi
+        gcloud run services update "${_SERVICE}" \
+          --project "${PROJECT_ID}" \
+          --region "${_REGION}" \
+          --image "${_IMAGE}" \
+          --cpu-throttling \
+          --min-instances=0
 images:
   - ${_IMAGE}
 # Runtime env (set on the Cloud Run service, not here):
