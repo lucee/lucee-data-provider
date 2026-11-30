@@ -272,7 +272,9 @@ component {
 	}
 
 	private boolean function _isExpired( required any entry, required numeric now ) {
-		if ( arguments.entry.blockedUntil.get() > arguments.now ) {
+		// keep an entry that is still blocked, or whose block just ended (the
+		// next request must reset the window on this same entry)
+		if ( arguments.entry.blockedUntil.get() > 0 ) {
 			return false;
 		}
 
