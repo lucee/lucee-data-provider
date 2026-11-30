@@ -78,7 +78,6 @@ component {
 			if ( entry.blockedUntil.compareAndSet( JavaCast( "long", blockedUntil ), JavaCast( "long", 0 ) ) ) {
 				entry.windowStart.set( JavaCast( "long", now ) );
 				entry.count.set( JavaCast( "int", 1 ) );
-				entry.logged.set( JavaCast( "int", 0 ) );
 				return _allow();
 			}
 		}
@@ -88,7 +87,6 @@ component {
 			if ( entry.windowStart.compareAndSet( JavaCast( "long", windowStart ), JavaCast( "long", now ) ) ) {
 				entry.count.set( JavaCast( "int", 1 ) );
 				entry.blockedUntil.set( JavaCast( "long", 0 ) );
-				entry.logged.set( JavaCast( "int", 0 ) );
 				return _allow();
 			}
 		}
@@ -99,9 +97,7 @@ component {
 			var prev  = entry.blockedUntil.get();
 			if ( prev <= now ) {
 				if ( entry.blockedUntil.compareAndSet( JavaCast( "long", prev ), JavaCast( "long", until ) ) ) {
-					if ( entry.logged.compareAndSet( JavaCast( "int", 0 ), JavaCast( "int", 1 ) ) ) {
-						_logBlock( srcIp, reqPath, n, _retryAfterSeconds( until, now ) );
-					}
+					_logBlock( srcIp, reqPath, n, _retryAfterSeconds( until, now ) );
 				} else {
 					until = entry.blockedUntil.get();
 				}
@@ -249,7 +245,6 @@ component {
 			  windowStart  = CreateObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( JavaCast( "long", arguments.now ) )
 			, count        = CreateObject( "java", "java.util.concurrent.atomic.AtomicInteger" ).init( JavaCast( "int", 0 ) )
 			, blockedUntil = CreateObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( JavaCast( "long", 0 ) )
-			, logged       = CreateObject( "java", "java.util.concurrent.atomic.AtomicInteger" ).init( JavaCast( "int", 0 ) )
 		};
 	}
 

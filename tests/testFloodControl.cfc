@@ -122,9 +122,18 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( ctl.blockLogCount() ).toBe( 1 );
 
 				ctl.setNowMs( 1700000000000 + 300001 );
-				for ( var j = 1; j <= 11; j++ ) {
-					ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+				var allowed = 0;
+				var denied  = 0;
+				for ( var j = 1; j <= 20; j++ ) {
+					var again = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+					if ( again.allowed ) {
+						allowed++;
+					} else {
+						denied++;
+					}
 				}
+				expect( allowed ).toBe( 10 );
+				expect( denied ).toBe( 10 );
 				expect( ctl.blockLogCount() ).toBe( 2 );
 			});
 
