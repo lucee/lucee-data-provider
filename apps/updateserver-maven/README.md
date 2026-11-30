@@ -426,6 +426,27 @@ Compare those answers with `https://extension.lucee.org` and
 `https://update.lucee.org` before touching DNS. See the expected
 differences at the top of this file.
 
+## Flood control
+
+Each instance keeps a short in-memory count of requests by client IP and
+path (the query string is not part of the key). Cloud Run sets
+`X-Forwarded-For`; the first hop is used as the client IP, with
+`REMOTE_ADDR` as the fallback.
+
+If one IP asks for the same path more than `FLOOD_MAX_REQUESTS` times in
+`FLOOD_WINDOW_SECONDS`, further requests for that path from that IP are
+answered with `429` and `Retry-After` for `FLOOD_BLOCK_SECONDS`. Other
+paths from the same IP are not affected. `/healthcheck/`, `/ready/` and
+`/warmup/` are not counted.
+
+The counts live only in the instance's memory, are bounded by
+`FLOOD_MAX_ENTRIES`, and are dropped when the instance stops. A line
+`FLOOD_CONTROL blocked ip=... path=...` is written once per block (not
+once per blocked request). Query strings are never logged.
+
+Defaults: 10 requests per 60 seconds, then a 300 second block.
+`FLOOD_CONTROL_ENABLED=false` turns it off.
+
 ## Environment variables
 
 No secrets. All of these are optional (the image already sets the Cloud
@@ -442,7 +463,7 @@ Run defaults):
 | `ARTIFACTS_URL` | `https://artifacts.lucee.org/`. Public base URL for hosted extension logos (`{base}{group}-{artifact}.png`, dots become dashes). A trailing slash is added when missing. See `docs/artifacts-lucee-org.md`. Core jar/lco fallbacks are not affected. |
 | `INFO_CACHE_SECONDS` | `300`. `Cache-Control: public, max-age=` of `/rest/extension/provider/info` and `/info/{id}`, and of `/rest/update/provider/info/{version}` and `/list`. They send a weak `ETag` and answer `If-None-Match` with 304; all but `/info/{id}` also send `Last-Modified`. JSON responses are gzip-compressed by Tomcat (set up in `docker-entrypoint.sh`). |
 | `DOWNLOAD_CACHE_SECONDS` / `LATEST_CACHE_SECONDS` / `NOT_FOUND_CACHE_SECONDS` | `86400` / `300` / `300`. `Cache-Control: public, max-age=` of the `/full/{id}` and `/trial/{id}` answers: a redirect to an explicitly given version, a redirect to the latest version (no `version`), and a 404. |
-| `LUCEE_LOGGING_FORCE_APPENDER` | `console` in the image (needed so `ARTIFACT_NOT_FOUND` lines show up in Cloud Logging) |
+| `LUCEE_LOGGING_FORCE_APPENDER` | `console` in the image (needed so `ARTIFACT_NOT_FOUND` and `FLOOD_CONTROL` lines show up in Cloud Logging) |
 | `LUCEE_JAVA_OPTS` | `-Xms256m -Xmx1200m` in the image (a 2GiB Cloud Run container; the base image default is `-Xms64m -Xmx512m`) |
 | `ALLOW_RELOAD` | unset/false (`?fwreinit` only works when this is true) |
 | `HEALTH_FAIL_AFTER_SECONDS` | `300`. `/healthcheck/` answers `503` once the services have been failing to load this long, so a liveness probe replaces the container. `0` disables it. |
@@ -450,6 +471,11 @@ Run defaults):
 | `DEPENDENCIES_WAIT_SECONDS` | `180`. How long a `/rest/update/provider/dependencies/{version}` or `dependencies-read/{version}` request waits for the zip or the list to be built. The first request can then return the result itself. If the wait is exceeded, the request answers `503` with `Retry-After: 30` and the build goes on in the background. Capped at 10 seconds below `REQUEST_TIMEOUT_SECONDS`. |
 | `DEPENDENCIES_STALE_SECONDS` | `600`. A build left in `running` for this long, or whose worker thread has died, is started again instead of answering `503` forever. |
 | `NOT_READY_RETRY_AFTER_SECONDS` | `30`. `Retry-After` of the `503` a `/rest/` request gets while the services are not loaded yet. |
+| `FLOOD_CONTROL_ENABLED` | `true`. In-memory request limits per client IP and path, see Flood control. `false` turns them off. |
+| `FLOOD_MAX_REQUESTS` | `10`. How many times one IP may ask for the same path in `FLOOD_WINDOW_SECONDS` before it is blocked. |
+| `FLOOD_WINDOW_SECONDS` | `60`. The window the request count is measured over. |
+| `FLOOD_BLOCK_SECONDS` | `300`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
+| `FLOOD_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. Expired keys are dropped; a new key past the cap is allowed and not stored. |
 | `SERVICES_RETRY_SECONDS` | `30`. When loading the provider services fails (for example an IO error on the shared cache folder), the next request after this many seconds starts a new load. The failure is never kept for the life of the instance. |
 | `PORT` | Cloud Run sets this to `8080` |
 | `FORGEBOX_ENGINE_URL` | `https://downloads.ortussolutions.com/lucee/lucee/`. Base of the `forgebox/{version}` redirect: `{base}{version}/cf-engine-{version}[-light].zip` |
