@@ -73,9 +73,19 @@ component {
 			return _deny( _retryAfterSeconds( blockedUntil, now ) );
 		}
 
+		// a block that has just ended starts a fresh window (and may be logged again later)
+		if ( blockedUntil > 0 && blockedUntil <= now ) {
+			if ( entry.blockedUntil.compareAndSet( JavaCast( "long", blockedUntil ), JavaCast( "long", 0 ) ) ) {
+				entry.windowStart.set( JavaCast( "long", now ) );
+				entry.count.set( JavaCast( "int", 1 ) );
+				entry.logged.set( JavaCast( "int", 0 ) );
+				return _allow();
+			}
+		}
+
 		var windowStart = entry.windowStart.get();
 		if ( ( now - windowStart ) >= variables.windowMs ) {
-			if ( entry.windowStart.compareAndSet( windowStart, JavaCast( "long", now ) ) ) {
+			if ( entry.windowStart.compareAndSet( JavaCast( "long", windowStart ), JavaCast( "long", now ) ) ) {
 				entry.count.set( JavaCast( "int", 1 ) );
 				entry.blockedUntil.set( JavaCast( "long", 0 ) );
 				entry.logged.set( JavaCast( "int", 0 ) );
@@ -88,7 +98,7 @@ component {
 			var until = now + variables.blockMs;
 			var prev  = entry.blockedUntil.get();
 			if ( prev <= now ) {
-				if ( entry.blockedUntil.compareAndSet( prev, JavaCast( "long", until ) ) ) {
+				if ( entry.blockedUntil.compareAndSet( JavaCast( "long", prev ), JavaCast( "long", until ) ) ) {
 					if ( entry.logged.compareAndSet( JavaCast( "int", 0 ), JavaCast( "int", 1 ) ) ) {
 						_logBlock( srcIp, reqPath, n, _retryAfterSeconds( until, now ) );
 					}
@@ -249,7 +259,7 @@ component {
 			&& ( arguments.now - last ) < variables.cleanupEveryMs ) {
 			return;
 		}
-		if ( !variables.lastCleanup.compareAndSet( last, JavaCast( "long", arguments.now ) ) ) {
+		if ( !variables.lastCleanup.compareAndSet( JavaCast( "long", last ), JavaCast( "long", arguments.now ) ) ) {
 			return;
 		}
 		_cleanup( arguments.now );

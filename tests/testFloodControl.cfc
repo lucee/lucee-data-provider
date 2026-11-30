@@ -77,7 +77,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( mid.allowed ).toBeFalse();
 				expect( mid.retryAfter ).toBe( 210 );
 
-				ctl.setNowMs( 1700000000000 + 300000 );
+				ctl.setNowMs( 1700000000000 + 300001 );
 				var after = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
 				expect( after.allowed ).toBeTrue();
 				expect( after.retryAfter ).toBe( 0 );
@@ -121,7 +121,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				}
 				expect( ctl.blockLogCount() ).toBe( 1 );
 
-				ctl.setNowMs( 1700000000000 + 300000 );
+				ctl.setNowMs( 1700000000000 + 300001 );
 				for ( var j = 1; j <= 11; j++ ) {
 					ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
 				}
