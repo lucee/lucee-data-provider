@@ -107,6 +107,13 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( paths ).toInclude( "/org/lucee/axis.extension/1.4.0.27-SNAPSHOT/axis.extension-1.4.0.27-SNAPSHOT.lex" );
 			});
 
+			it( title="lucee.image.extension 1.0.0.42 is in org.lucee:image-extension", body=function() {
+				var paths = new services.legacy.MavenMatcher().lexSearchPaths( "lucee.image.extension", "1.0.0.42" );
+				expect( paths[ 1 ] ).toBe( "/org/lucee/image-extension/1.0.0.42/image-extension-1.0.0.42.lex" );
+				expect( paths ).toInclude( "/org/lucee/image.extension/1.0.0.42/image.extension-1.0.0.42.lex" );
+				expect( paths ).notToInclude( "/org/lucee/lucee-image-extension/1.0.0.42/lucee-image-extension-1.0.0.42.lex" );
+			});
+
 			it( title="mssqljdbc4 4.0.2206.100 is in org.lucee:mssql-jdbc-extension (lexBundles.json)", body=function() {
 				var paths = new services.legacy.MavenMatcher().lexSearchPaths( "mssqljdbc4", "4.0.2206.100" );
 				expect( paths[ 1 ] ).toBe( "/org/lucee/mssql-jdbc-extension/4.0.2206.100/mssql-jdbc-extension-4.0.2206.100.lex" );

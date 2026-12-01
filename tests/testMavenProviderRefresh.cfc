@@ -376,6 +376,41 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 					.toBe( mixed & "org/lucee/mail-extension/1.1.0.17/mail-extension-1.1.0.17.lex" );
 			} );
 		} );
+
+		describe( "/full/ id as org.lucee Maven coordinates", function() {
+			it( "maps org.lucee:mail-extension:1.1.0.17 to the mail extension id", function() {
+				var reader = _newReader( _newWorld() );
+				var ext = reader.getExtensionDetail( id="org.lucee:mail-extension:1.1.0.17", withLogo=false );
+				expect( ext.id ).toBe( mailId );
+				expect( ext.version ).toBe( "1.1.0.17" );
+				expect( ext.filename ).toBe( "mail-extension-1.1.0.17.lex" );
+			} );
+
+			it( "maps org.lucee:mail (without -extension) and a version query to the same id", function() {
+				var reader = _newReader( _newWorld() );
+				var ext = reader.getExtensionDetail( id="org.lucee:mail", version="1.1.0.17", withLogo=false );
+				expect( ext.id ).toBe( mailId );
+				expect( ext.version ).toBe( "1.1.0.17" );
+			} );
+
+			it( "does not map a different group or a bare artifact name", function() {
+				var reader = _newReader( _newWorld() );
+				expect( reader.getExtensionDetail( id="io.forgebox:mail-extension:1.1.0.17", withLogo=false ) ).toBeEmpty();
+				expect( reader.getExtensionDetail( id="mail-extension", version="1.1.0.17", withLogo=false ) ).toBeEmpty();
+			} );
+
+			it( "still refuses a version the core cannot load (LDEV-6795)", function() {
+				var world = _newWorld();
+				_addRepoVersion( world, "mail-extension", "1.1.0.24", mailId, mixed, "7.1.0.0" );
+				var reader = _newReader( world );
+				var ok = reader.getExtensionDetail( id="org.lucee:mail-extension:1.1.0.24", withLogo=false );
+				expect( ok.id ).toBe( mailId );
+				expect( ok.version ).toBe( "1.1.0.24" );
+				expect( reader.getExtensionDetail( id="org.lucee:mail-extension:1.1.0.24", coreVersion="5.4.8.2", withLogo=false ) ).toBeEmpty();
+				var fitted = reader.getExtensionDetail( id="org.lucee:mail-extension:1.1.0.24", coreVersion="7.1.0.0", withLogo=false );
+				expect( fitted.version ).toBe( "1.1.0.24" );
+			} );
+		} );
 	}
 
 	private struct function _row( required query rows, required string id ) {
