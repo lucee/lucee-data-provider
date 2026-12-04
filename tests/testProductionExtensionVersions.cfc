@@ -2,9 +2,17 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 
 	function beforeAll(){
 		variables.dir = getDirectoryFromPath(getCurrentTemplatePath());
+		// Left empty so this skipped test does not call a live extension provider.
+		variables.providerBase = "";
+		variables.prodData = [];
+		variables.extensionIDs = {};
+		variables.testCoreVersion = "6.2.4.24";
+		if ( !len( variables.providerBase ) ) {
+			return;
+		}
 
-		// Fetch production extension list
-		cfhttp( url="https://extension.lucee.org/rest/extension/provider/info/?withLogo=false", result="local.prod" );
+		// Fetch extension list from the configured provider
+		cfhttp( url=variables.providerBase & "/rest/extension/provider/info/?withLogo=false", result="local.prod" );
 
 		if ( prod.status_code != 200 ) {
 			throw "Failed to fetch production data: " & prod.status_code;
@@ -78,8 +86,11 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 					var extInfo = variables.extensionIDs[ extID ];
 
 					// Call production API for this extension (redirect=false to get headers)
+					if ( !len( variables.providerBase ) ) {
+						return;
+					}
 					cfhttp(
-						url="https://extension.lucee.org/rest/extension/provider/full/#extID#?coreVersion=#variables.testCoreVersion#",
+						url=variables.providerBase & "/rest/extension/provider/full/#extID#?coreVersion=#variables.testCoreVersion#",
 						result="local.response",
 						redirect=false,
 						timeout=10

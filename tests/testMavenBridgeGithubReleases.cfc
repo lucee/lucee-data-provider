@@ -10,7 +10,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 
 	private function newSupport(struct extra={}) {
 		var config = {
-			provider: "https://extension.lucee.org",
+			provider: "https://extension.example.test",
 			groupId: "org.lucee",
 			upstream: "https://cdn.lucee.org/"
 		};
