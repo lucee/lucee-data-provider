@@ -106,7 +106,7 @@ function buildTrack(minor, useLatest="release") {
 
 // small "SHA-256" link next to a download, only when its release has the checksum file
 function shaLink(t, key) {
-	local.u = (arguments.t.sha256 ?: {})[arguments.key] ?: "";
+	local.u = arguments.t.sha256[arguments.key] ?: "";
 	if (!len(local.u)) return "";
 	return ' <a class="sha256-link" href="' & encodeForHTMLAttribute(local.u) & '" title="SHA-256 checksum (sha256sum -c)">SHA-256</a>';
 }
