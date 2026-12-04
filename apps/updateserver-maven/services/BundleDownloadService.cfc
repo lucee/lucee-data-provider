@@ -21,11 +21,14 @@ component accessors=true {
 	variables._lexDone     = {};
 	// jars of each unpacked .lex: url > [ { bundleName, bundleVersion } ]
 	variables._lexJars     = {};
-	// known Bundle-SymbolicName synonyms for the same driver jar (the published
-	// jtds-jdbc-extension 1.3.1 lex still uses BSN "jtds"; Lucee asks for net.sourceforge.jtds)
+	// known Bundle-SymbolicName synonyms for the same jar (the published
+	// jtds-jdbc-extension 1.3.1 lex still uses BSN "jtds"; Lucee asks for net.sourceforge.jtds.
+	// the image extension jar is published as org.lucee.image.extension; Lucee also asks for image.extension)
 	variables._bundleNameAliases = {
 		  "jtds": [ "net.sourceforge.jtds" ]
 		, "net.sourceforge.jtds": [ "jtds" ]
+		, "image.extension": [ "org.lucee.image.extension" ]
+		, "org.lucee.image.extension": [ "image.extension" ]
 	};
 
 	/**
@@ -61,6 +64,18 @@ component accessors=true {
 		bundleUrl = getMavenMatcher().findBundleUrl( argumentCollection=arguments, bundleName=arguments.searchName, rawSearch=true );
 		if ( Len( Trim( bundleUrl ) ) && !_isLex( bundleUrl ) ) {
 			return _saveToCache( argumentCollection=arguments, bundleUrl=bundleUrl, cacheExpires=( arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never" ) );
+		}
+
+		// known Bundle-SymbolicName synonyms (image.extension is published as org.lucee.image.extension).
+		// Try these before replacing "-" and ".", because a miss on that rename is cached under the
+		// original bundle name and would otherwise hide a synonym that is on Maven.
+		if ( arguments.searchName == arguments.bundleName ) {
+			for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
+				var aliased = findBundle( argumentCollection=arguments, searchName=aliasName );
+				if ( Len( aliased.url ?: "" ) || Len( aliased.cacheObject ?: "" ) ) {
+					return aliased;
+				}
+			}
 		}
 
 		// If we haven't already, try replacing - and .
