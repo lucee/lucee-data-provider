@@ -32,5 +32,16 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 				expect(util.githubAssetUrl("7.1.0.0", "jar")).toBe("");
 			});
 		});
+
+		describe("download page: SHA-256 checksum links on GitHub Releases", function() {
+			it(title="release with .sha256 files", body=function() {
+				var jar = gh & "9.0.0.1510/lucee-9.0.0.1510-ALPHA.jar";
+				expect(util.githubChecksumUrl(jar)).toBe(jar & ".sha256");
+				expect(util.githubChecksumLinks({ jar: jar }).jar).toBe(jar & ".sha256");
+			});
+			it(title="older release without .sha256 files falls back to no link", body=function() {
+				expect(util.githubChecksumUrl(gh & "8.0.0.310/lucee-8.0.0.310.jar")).toBe("");
+			});
+		});
 	}
 }

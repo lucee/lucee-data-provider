@@ -721,6 +721,15 @@ lucee-header a:hover { text-decoration: none; }
 	color: #fff;
 }
 
+.sha256-link {
+	font-size: 11px;
+	color: var(--muted);
+	margin-left: 4px;
+}
+.sha256-link:hover {
+	color: var(--primary);
+}
+
 /* tooltip bubble */
 .info-icon::after {
 	content: attr(data-tooltip);

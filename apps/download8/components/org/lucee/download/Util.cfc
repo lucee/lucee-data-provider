@@ -249,6 +249,40 @@ component accessors="false" {
 		return local.links;
 	}
 
+	// URL of the "<file>.sha256" checksum (sha256sum format) next to a GitHub Release asset,
+	// or "" when the asset is not on GitHub Releases or the release has no checksum file
+	// (releases before the checksums were added). A hit is cached forever (release assets are
+	// immutable), a miss is re-checked after an hour, in case the file is uploaded later.
+	function githubChecksumUrl(assetUrl) {
+		if (left(arguments.assetUrl ?: "", len(this.GITHUB_RELEASES)) != this.GITHUB_RELEASES) return "";
+		local.c      = arguments.assetUrl & ".sha256";
+		local.key    = "luceeGithubSha256_" & hash(local.c);
+		local.cached = dlCacheGet(local.key);
+		if (!isEmpty(local.cached) && structKeyExists(local.cached, "url")
+			&& (!structKeyExists(local.cached, "expiresAt") || now().getTime() < local.cached.expiresAt))
+			return local.cached.url;
+		local.entry = { url: "" };
+		try {
+			cfhttp(method="head", url=local.c, timeout=8, redirect=true, result="local.r");
+			if (find("200", local.r.statuscode ?: "")) local.entry.url = local.c;
+		} catch (any e) {}
+		if (!len(local.entry.url)) local.entry.expiresAt = dateAdd("h", 1, now()).getTime();
+		dlCachePut(local.key, local.entry);
+		return local.entry.url;
+	}
+
+	// checksum links for a struct of download links (type -> URL): only the types whose
+	// GitHub Release asset has a .sha256 file next to it
+	function githubChecksumLinks(required struct links) {
+		local.res = {};
+		for (local.k in arguments.links) {
+			if (!isSimpleValue(arguments.links[local.k])) continue;
+			local.u = githubChecksumUrl(arguments.links[local.k]);
+			if (len(local.u)) local.res[local.k] = local.u;
+		}
+		return local.res;
+	}
+
 	// ── Extension images ─────────────────────────────────────────────────
 
 	// Public base URL for hosted extension logos. Default:
