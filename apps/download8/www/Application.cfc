@@ -23,6 +23,7 @@ component {
 		"/index.cfm":        [],
 		"/extension.cfm":    ["groupId", "artifactId"],
 		"/changelog.cfm":    ["version"],
+		"/lucli.cfm":        [],
 		"/versions.cfm":     ["track", "type", "minor"],
 		"/versionlinks.cfm": ["version"],
 		"/download.cfm":     ["version", "type"]
