@@ -33,13 +33,27 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 					"CFSCHEDULE"
 				];
 
+				// the update provider answers 429 when one IP asks for the same path more than 10 times in a minute
+				// (flood control), so spread the requests over several paths, 5 requests each at most
+				var paths = [
+					"",
+					"index.cfm",
+					"robots.txt",
+					"rest/update/provider/echoGet",
+					"rest/update/provider/echoGet/"
+				];
+
 				var failed = [];
 				var res = "";
 				var result = "";
+				var idx = 0;
+				var testUrl = "";
 
 				for ( var UA in userAgents ){
-					http url="https://update.lucee.org/" userAgent=#UA# result="res";
-					result = "cfhttp with [#UA#] returned #res.status_code#";
+					idx++;
+					testUrl = "https://update.lucee.org/" & paths[ ( ( idx - 1 ) mod arrayLen( paths ) ) + 1 ];
+					http url=testUrl userAgent=#UA# result="res";
+					result = "cfhttp with [#UA#] for [#testUrl#] returned #res.status_code#";
 					if ( res.status_code neq 200 ){
 						arrayAppend( failed, result );
 					} else {
