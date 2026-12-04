@@ -174,6 +174,31 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				}
 			});
 
+			it( title="image.extension is served from a lex whose jar uses Bundle-SymbolicName org.lucee.image.extension", body=function() {
+				var lexFile = GetTempDirectory() & "image-lex-" & CreateUniqueId() & ".lex";
+				try {
+					_writeLex( lexFile, [
+						{ path="jars/org.lucee.image.extension-2.0.0.33.jar", manifest={ "Bundle-SymbolicName"="org.lucee.image.extension", "Bundle-Version"="2.0.0.33" } }
+					] );
+					var cache   = new ldev6953.BundleCacheMemoryStub();
+					var matcher = new ldev6953.BundleLexMatcherStub( lexFile, [ "image.extension" ] );
+					var b = _svc( cache, matcher ).findBundle( "image.extension", "2.0.0.33" );
+					expect( b.name ).toBe( "org.lucee.image.extension" );
+					expect( b.version ).toBe( "2.0.0.33" );
+					expect( b.cacheObject ).toBe( "provider/bundles/org.lucee.image.extension-2.0.0.33.jar" );
+				} finally {
+					if ( FileExists( lexFile ) ) FileDelete( lexFile );
+				}
+			});
+
+			it( title="image.extension latest uses the Maven jar published as org.lucee.image.extension", body=function() {
+				var cache   = new ldev6953.BundleCacheMemoryStub();
+				var matcher = new ldev6953.ImageExtensionMavenStub();
+				var b = _svc( cache, matcher ).findBundle( "image.extension", "latest" );
+				expect( b.url ).toBe( "https://maven.lucee-services.com/org/lucee/org.lucee.image.extension/2.0.0.33/org.lucee.image.extension-2.0.0.33.jar" );
+				expect( matcher.lexLookups ).toBe( 0 );
+			});
+
 		});
 	}
 
