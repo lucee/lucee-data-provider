@@ -7,7 +7,7 @@ component {
 	this.lexLookups = 0;
 
 	public function findBundleUrl( required string bundleName, string bundleVersion="latest", boolean rawSearch=false ) {
-		if ( arguments.bundleName == "org.lucee.image.extension" ) {
+		if ( arguments.bundleName == "org.lucee.image.extension" && arguments.bundleVersion == "latest" ) {
 			return "https://maven.lucee-services.com/org/lucee/org.lucee.image.extension/2.0.0.33/org.lucee.image.extension-2.0.0.33.jar";
 		}
 		return "";

@@ -66,6 +66,18 @@ component accessors=true {
 			return _saveToCache( argumentCollection=arguments, bundleUrl=bundleUrl, cacheExpires=( arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never" ) );
 		}
 
+		// known Bundle-SymbolicName synonyms (image.extension is published as org.lucee.image.extension).
+		// Try these before replacing "-" and ".", because a miss on that rename is cached under the
+		// original bundle name and would otherwise hide a synonym that is on Maven.
+		if ( arguments.searchName == arguments.bundleName ) {
+			for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
+				var aliased = findBundle( argumentCollection=arguments, searchName=aliasName );
+				if ( Len( aliased.url ?: "" ) || Len( aliased.cacheObject ?: "" ) ) {
+					return aliased;
+				}
+			}
+		}
+
 		// If we haven't already, try replacing - and .
 		// e.g. "org-my-package" > "org.my.package" and vice versa
 		if ( arguments.searchName == arguments.bundleName ) {
@@ -81,16 +93,6 @@ component accessors=true {
 				var renamed = findBundle( argumentCollection=arguments, searchName=newSearchName );
 				if ( Len( renamed.url ?: "" ) || Len( renamed.cacheObject ?: "" ) ) {
 					return renamed;
-				}
-			}
-		}
-
-		// known Bundle-SymbolicName synonyms (image.extension is published as org.lucee.image.extension)
-		if ( arguments.searchName == arguments.bundleName ) {
-			for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
-				var aliased = findBundle( argumentCollection=arguments, searchName=aliasName );
-				if ( Len( aliased.url ?: "" ) || Len( aliased.cacheObject ?: "" ) ) {
-					return aliased;
 				}
 			}
 		}
