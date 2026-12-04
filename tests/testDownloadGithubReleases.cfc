@@ -67,5 +67,13 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect(structKeyExists(util.cdnLinks("7.0.6.10"), "jar")).toBeFalse();
 			});
 		});
+
+		describe("download page: SHA-256 checksum links", function() {
+			it(title="only GitHub Release assets get a checksum link", body=function() {
+				expect(util.githubChecksumUrl("")).toBe("");
+				expect(util.githubChecksumUrl("https://repo1.maven.org/maven2/org/lucee/lucee/8.0.0.310/lucee-8.0.0.310.jar")).toBe("");
+				expect(util.githubChecksumLinks({ jar: "https://repo1.maven.org/maven2/org/lucee/lucee/8.0.0.310/lucee-8.0.0.310.jar", x: [] })).toBe({});
+			});
+		});
 	}
 }

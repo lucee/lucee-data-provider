@@ -101,7 +101,14 @@ function buildTrack(minor, useLatest="release") {
 		// light comes from Maven next to the jar for the versions shown on the overview (6.2 / 7.0)
 		if (len(local.links.jar ?: "")) local.links.light = reReplace(local.links.jar, "\.jar$", "-light.jar");
 	}
-	return { minor: minor, version: local.ver, isRelease: local.isRelease, links: local.links, detail: local.detail };
+	return { minor: minor, version: local.ver, isRelease: local.isRelease, links: local.links, sha256: util.githubChecksumLinks(local.links), detail: local.detail };
+}
+
+// small "SHA-256" link next to a download, only when its release has the checksum file
+function shaLink(t, key) {
+	local.u = (arguments.t.sha256 ?: {})[arguments.key] ?: "";
+	if (!len(local.u)) return "";
+	return ' <a class="sha256-link" href="' & encodeForHTMLAttribute(local.u) & '" title="SHA-256 checksum (sha256sum -c)">SHA-256</a>';
 }
 
 arraySort(edgeMinors, function(a,b) { return util.versionCompare(a,b); });
@@ -112,7 +119,7 @@ arraySort(edgeMinors, function(a,b) { return util.versionCompare(a,b); });
 // only while the signature matches; otherwise they are rebuilt synchronously. This lets a new
 // release OR a changed download source appear on the homepage on the next render, without a
 // manual cache flush and without the full-page HTML cache ever pinning a stale classification.
-TRACK_LINKS_VERSION = 5;
+TRACK_LINKS_VERSION = 6;
 tracksSig = "v" & TRACK_LINKS_VERSION
 	& "|lts="    & LTS_MINOR   & ":" & (structKeyExists(minorMap, LTS_MINOR)   ? (minorMap[LTS_MINOR].latestRelease   ?: "") : "")
 	& "|stable=" & stableMinor & ":" & (len(stableMinor) && structKeyExists(minorMap, stableMinor) ? (minorMap[stableMinor].latestRelease ?: "") : "");
@@ -250,35 +257,35 @@ function loadGroupExtensions(groupId) {
 				<ul class="dl-list">
 					<li><a href="https://hub.docker.com/r/lucee/lucee/tags?name=#encodeForHTMLAttribute(t.version)#" target="_blank">Docker Images</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['docker'])#">i</i></li>
 					<cfif structKeyExists(lnk,"linux-x64")>
-					<li><a href="#lnk['linux-x64']#">Linux x64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-x64'])#">i</i></li>
+					<li><a href="#lnk['linux-x64']#">Linux x64</a> #shaLink(t, 'linux-x64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-x64'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"linux-aarch64")>
-					<li><a href="#lnk['linux-aarch64']#">Linux aarch64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-aarch64'])#">i</i></li>
+					<li><a href="#lnk['linux-aarch64']#">Linux aarch64</a> #shaLink(t, 'linux-aarch64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-aarch64'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"jar")>
-					<li><a href="#lnk.jar#">lucee.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
+					<li><a href="#lnk.jar#">lucee.jar</a> #shaLink(t, 'jar')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"lco")>
-					<li><a href="#lnk.lco#">Core (.lco)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
+					<li><a href="#lnk.lco#">Core (.lco)</a> #shaLink(t, 'lco')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
 					</cfif>
 				</ul>
 				<details class="dl-other-formats">
 					<summary class="dl-group-label">Other downloads</summary>
 					<ul class="dl-list">
 						<cfif structKeyExists(lnk,"win64")>
-						<li><a href="#lnk.win64#">Windows x64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['win64'])#">i</i></li>
+						<li><a href="#lnk.win64#">Windows x64</a> #shaLink(t, 'win64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['win64'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"express")>
-						<li><a href="#lnk.express#">Express (ZIP)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
+						<li><a href="#lnk.express#">Express (ZIP)</a> #shaLink(t, 'express')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"light")>
-						<li><a href="#lnk.light#">lucee-light.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
+						<li><a href="#lnk.light#">lucee-light.jar</a> #shaLink(t, 'light')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"zero")>
-						<li><a href="#lnk.zero#">lucee-zero.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
+						<li><a href="#lnk.zero#">lucee-zero.jar</a> #shaLink(t, 'zero')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"war")>
-						<li><a href="#lnk.war#">WAR</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['war'])#">i</i></li>
+						<li><a href="#lnk.war#">WAR</a> #shaLink(t, 'war')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['war'])#">i</i></li>
 						</cfif>
 					</ul>
 				</details>
@@ -310,35 +317,35 @@ function loadGroupExtensions(groupId) {
 				<ul class="dl-list">
 					<li><a href="https://hub.docker.com/r/lucee/lucee/tags?name=#encodeForHTMLAttribute(t.version)#" target="_blank">Docker Images</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['docker'])#">i</i></li>
 					<cfif structKeyExists(lnk,"linux-x64")>
-					<li><a href="#lnk['linux-x64']#">Linux x64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-x64'])#">i</i></li>
+					<li><a href="#lnk['linux-x64']#">Linux x64</a> #shaLink(t, 'linux-x64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-x64'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"linux-aarch64")>
-					<li><a href="#lnk['linux-aarch64']#">Linux aarch64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-aarch64'])#">i</i></li>
+					<li><a href="#lnk['linux-aarch64']#">Linux aarch64</a> #shaLink(t, 'linux-aarch64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['linux-aarch64'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"jar")>
-					<li><a href="#lnk.jar#">lucee.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
+					<li><a href="#lnk.jar#">lucee.jar</a> #shaLink(t, 'jar')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"lco")>
-					<li><a href="#lnk.lco#">Core (.lco)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
+					<li><a href="#lnk.lco#">Core (.lco)</a> #shaLink(t, 'lco')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
 					</cfif>
 				</ul>
 				<details class="dl-other-formats">
 					<summary class="dl-group-label">Other downloads</summary>
 					<ul class="dl-list">
 						<cfif structKeyExists(lnk,"win64")>
-						<li><a href="#lnk.win64#">Windows x64</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['win64'])#">i</i></li>
+						<li><a href="#lnk.win64#">Windows x64</a> #shaLink(t, 'win64')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['win64'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"express")>
-						<li><a href="#lnk.express#">Express (ZIP)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
+						<li><a href="#lnk.express#">Express (ZIP)</a> #shaLink(t, 'express')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"light")>
-						<li><a href="#lnk.light#">lucee-light.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
+						<li><a href="#lnk.light#">lucee-light.jar</a> #shaLink(t, 'light')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"zero")>
-						<li><a href="#lnk.zero#">lucee-zero.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
+						<li><a href="#lnk.zero#">lucee-zero.jar</a> #shaLink(t, 'zero')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
 						</cfif>
 						<cfif structKeyExists(lnk,"war")>
-						<li><a href="#lnk.war#">WAR</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['war'])#">i</i></li>
+						<li><a href="#lnk.war#">WAR</a> #shaLink(t, 'war')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['war'])#">i</i></li>
 						</cfif>
 					</ul>
 				</details>
@@ -369,19 +376,19 @@ function loadGroupExtensions(groupId) {
 				<div class="dl-group-label">Downloads</div>
 				<ul class="dl-list">
 					<cfif structKeyExists(lnk,"jar")>
-					<li><a href="#lnk.jar#">lucee.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
+					<li><a href="#lnk.jar#">lucee.jar</a> #shaLink(t, 'jar')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['jar'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"light")>
-					<li><a href="#lnk.light#">lucee-light.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
+					<li><a href="#lnk.light#">lucee-light.jar</a> #shaLink(t, 'light')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['light'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"zero")>
-					<li><a href="#lnk.zero#">lucee-zero.jar</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
+					<li><a href="#lnk.zero#">lucee-zero.jar</a> #shaLink(t, 'zero')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['zero'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"lco")>
-					<li><a href="#lnk.lco#">Core (.lco)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
+					<li><a href="#lnk.lco#">Core (.lco)</a> #shaLink(t, 'lco')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['lco'])#">i</i></li>
 					</cfif>
 					<cfif structKeyExists(lnk,"express")>
-					<li><a href="#lnk.express#">Express (ZIP)</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
+					<li><a href="#lnk.express#">Express (ZIP)</a> #shaLink(t, 'express')# <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['express'])#">i</i></li>
 					</cfif>
 					<li><a href="https://hub.docker.com/r/lucee/lucee/tags?name=#encodeForHTMLAttribute(t.version)#" target="_blank">Docker Images</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.DL_INFO['docker'])#">i</i></li>
 				</ul>
