@@ -250,10 +250,16 @@
 		for ( var art in variables.lexBundles[ arguments.bundleName ] ?: [] ) {
 			ArrayAppend( artifacts, art );
 		}
+		// org.lucee.image.extension and lucee.image.extension both map to image-extension
+		var shortName = "";
 		if ( Left( arguments.bundleName, 10 ) == "org.lucee." ) {
-			var art1 = Mid( arguments.bundleName, 11 );
-			ArrayAppend( artifacts, Replace( art1, ".", "-", "all" ) );
-			ArrayAppend( artifacts, art1 );
+			shortName = Mid( arguments.bundleName, 11 );
+		} else if ( Left( arguments.bundleName, 6 ) == "lucee." ) {
+			shortName = Mid( arguments.bundleName, 7 );
+		}
+		if ( Len( shortName ) ) {
+			ArrayAppend( artifacts, Replace( shortName, ".", "-", "all" ) );
+			ArrayAppend( artifacts, shortName );
 		} else {
 			ArrayAppend( artifacts, Replace( arguments.bundleName, ".", "-", "all" ) );
 		}

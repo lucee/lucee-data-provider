@@ -456,6 +456,9 @@ component accessors=true {
 		}
 		var mapped = getExtensionVersions();
 
+		// org.lucee:<artifact>[:version] is the Maven coordinates, not the lex id
+		_applyOrgLuceeGav( arguments, mapped );
+
 		if ( StructKeyExists( mapped, arguments.id ) ) {
 			if ( arguments.version == "latest" || isEmpty( arguments.version ) ) {
 				arguments.version = _getLatestVersion( mapped[ arguments.id ], arguments.coreVersion, arguments.type );
@@ -484,6 +487,79 @@ component accessors=true {
 		}
 
 		return {};
+	}
+
+	/**
+	 * When the requested id is org.lucee:<artifact> or org.lucee:<artifact>:<version>, replace it
+	 * with the known lex id. "mail" is tried as "mail-extension" when that is how the artifact is published.
+	 * Other groups are left alone. The min-core check in getExtensionDetail (LDEV-6795) still applies.
+	 */
+	private void function _applyOrgLuceeGav( required struct args, required struct mapped ) {
+		if ( StructKeyExists( arguments.mapped, arguments.args.id ) ) {
+			return;
+		}
+		var gav = _parseOrgLuceeGav( arguments.args.id );
+		if ( StructIsEmpty( gav ) ) {
+			return;
+		}
+		var id = _idForOrgLuceeArtifact( gav.artifact );
+		if ( !Len( id ) ) {
+			return;
+		}
+		arguments.args.id = id;
+		if ( Len( gav.version ) && ( !Len( arguments.args.version ?: "" ) || arguments.args.version == "latest" ) ) {
+			arguments.args.version = gav.version;
+		}
+	}
+
+	private struct function _parseOrgLuceeGav( required string id ) {
+		var parts = ListToArray( arguments.id, ":", true );
+		if ( ArrayLen( parts ) < 2 || ArrayLen( parts ) > 3 ) {
+			return {};
+		}
+		if ( CompareNoCase( parts[ 1 ], "org.lucee" ) != 0 ) {
+			return {};
+		}
+		var artifact = parts[ 2 ];
+		var version  = ArrayLen( parts ) == 3 ? parts[ 3 ] : "";
+		if ( !Len( artifact ) || !ReFind( "^[A-Za-z0-9._-]+$", artifact ) ) {
+			return {};
+		}
+		if ( Len( version ) && !ReFind( "^[A-Za-z0-9._+-]+$", version ) ) {
+			return {};
+		}
+		return { artifact=artifact, version=version };
+	}
+
+	private string function _idForOrgLuceeArtifact( required string artifact ) {
+		var names = [ arguments.artifact ];
+		if ( !ReFindNoCase( "-extension$", arguments.artifact ) ) {
+			ArrayAppend( names, arguments.artifact & "-extension" );
+		}
+		for ( var name in names ) {
+			var group = _groupForArtifact( name );
+			if ( Len( group ) && CompareNoCase( group, "org.lucee" ) != 0 ) {
+				continue;
+			}
+			var id = _artifactIdExactOrIgnoreCase( name );
+			if ( Len( id ) ) {
+				return id;
+			}
+		}
+		return "";
+	}
+
+	private string function _artifactIdExactOrIgnoreCase( required string artifact ) {
+		var id = variables._mavenState.artifactIds[ arguments.artifact ] ?: "";
+		if ( Len( id ) ) {
+			return id;
+		}
+		for ( var art in variables._mavenState.artifactIds ?: {} ) {
+			if ( CompareNoCase( art, arguments.artifact ) == 0 ) {
+				return variables._mavenState.artifactIds[ art ] ?: "";
+			}
+		}
+		return "";
 	}
 
 	/**
