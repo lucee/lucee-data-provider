@@ -7,7 +7,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 		};
 		variables.gh = "https://github.com/lucee/Lucee/releases/download/";
 		variables.support = new mavenbridge.BridgeSupport({
-			provider: "https://extension.lucee.org",
+			provider: "https://extension.example.test",
 			groupId: "org.lucee",
 			upstream: "https://cdn.lucee.org/",
 			timeout: 30
