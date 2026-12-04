@@ -2,7 +2,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider-inte
 
 	function beforeAll (){
 		variables.dir = getDirectoryFromPath(getCurrentTemplatePath());
-		// the bundle lookup of the Maven only app (the code of this repository), not the live update.lucee.org
+		// the bundle lookup of the Maven-only app in this repository
 		application action="update" mappings={
 			"/services" : expandPath( dir & "../apps/updateserver-maven/services" )
 		};
