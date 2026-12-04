@@ -10,6 +10,21 @@ component accessors="false" {
 	// core file types served from GitHub Releases for 7.1+ (6.2 / 7.0 keep their current sources)
 	this.GITHUB_CORE_TYPES = ["jar", "light", "zero", "lco", "express", "war", "win64", "linux-x64", "linux-aarch64"];
 
+	// LuCLI downloads are served from this host (releases redirect to GitHub Releases, snapshots are
+	// served directly). Override with LUCLI_URL (trailing slash is added when missing).
+	this.LUCLI_URL = "https://lucli.lucee.org/";
+	this.LUCLI_SITE = "https://lucli.dev/";
+	this.LUCLI_INFO = {
+		"macos":     "macOS binary — runs on macOS (Intel and Apple Silicon). Needs Java 21 or newer on your PATH.",
+		"linux":     "Linux binary — runs on x64 and aarch64 Linux. Needs Java 21 or newer on your PATH.",
+		"windows":   "Windows launcher (.exe) — needs Java 21 or newer on your PATH.",
+		"bat":       "Windows launcher script (.bat) — needs Java 21 or newer on your PATH.",
+		"jar":       "lucli.jar — runs anywhere with Java 21 or newer: java -jar lucli.jar",
+		"zip":       "Windows zip — the Windows launcher packaged as a zip file.",
+		"checksums": "SHA-256 checksums of the files in this release.",
+		"notes":     "Release notes for this version."
+	};
+
 	this.DL_INFO = {
 		"win64":         "Windows x64 installer — guided setup wizard, installs Lucee as a Windows service with Tomcat included.",
 		"linux-x64":     "Linux x64 installer — shell installer for 64-bit Linux, sets up Lucee as a system service with Tomcat.",
@@ -29,6 +44,7 @@ component accessors="false" {
 
 	function init() {
 		this.ARTIFACTS_URL = artifactsBaseUrl();
+		this.LUCLI_URL = lucliBaseUrl();
 		return this;
 	}
 
@@ -626,6 +642,189 @@ component accessors="false" {
 		}
 	}
 
+	// ── LuCLI (lucli.lucee.org) ──────────────────────────────────────────
+
+	// Base URL of the LuCLI download host. Default: https://lucli.lucee.org/
+	public string function lucliBaseUrl() {
+		var base = trim(server.system.environment.LUCLI_URL ?: "");
+		if (!len(base)) base = "https://lucli.lucee.org/";
+		if (right(base, 1) != "/") base &= "/";
+		return base;
+	}
+
+	private boolean function isLucliVersion(v) {
+		return len(arguments.v) <= 64 && reFind("^[0-9]+(\.[0-9]+){1,3}(-[A-Za-z0-9]+)?$", arguments.v) > 0;
+	}
+
+	private boolean function isLucliFile(f) {
+		return len(arguments.f) <= 128 && reFind("^[A-Za-z0-9][A-Za-z0-9._-]*$", arguments.f) > 0;
+	}
+
+	// Fetch and sanitize https://lucli.lucee.org/versions.json. Returns {} when the host is
+	// unreachable or the answer is not what we expect, so callers can simply hide the section.
+	private struct function fetchLucliVersions() {
+		try {
+			http url=this.LUCLI_URL & "versions.json" method="get" timeout="5" redirect="true" result="local.res";
+			if (val(local.res.status_code) != 200) return {};
+			local.raw = deserializeJSON(local.res.fileContent);
+			if (!isStruct(local.raw) || !isArray(local.raw.releases ?: "")) return {};
+			local.out = { latestRelease: "", latestSnapshot: "", releases: [], snapshots: [] };
+			for (local.r in local.raw.releases) {
+				if (!isStruct(local.r) || !isLucliVersion(local.r.version ?: "")) continue;
+				local.assets = [];
+				for (local.a in (local.r.assets ?: [])) {
+					if (isSimpleValue(local.a) && isLucliFile(local.a)) arrayAppend(local.assets, local.a);
+				}
+				arrayAppend(local.out.releases, {
+					version:    local.r.version,
+					prerelease: (local.r.prerelease ?: false) ? true : false,
+					assets:     local.assets
+				});
+			}
+			if (arrayIsEmpty(local.out.releases)) return {};
+			// the newest final release; the host already orders them newest first
+			local.latest = local.raw.latestRelease ?: "";
+			if (!isLucliVersion(local.latest) || !arrayFind(local.out.releases.map(function(r) { return r.version; }), local.latest)) {
+				local.latest = "";
+				for (local.r in local.out.releases) {
+					if (!local.r.prerelease) { local.latest = local.r.version; break; }
+				}
+			}
+			local.out.latestRelease = local.latest;
+			for (local.sn in (local.raw.snapshots ?: [])) {
+				if (isStruct(local.sn) && isLucliVersion(local.sn.version ?: "")) arrayAppend(local.out.snapshots, local.sn.version);
+			}
+			local.ls = local.raw.latestSnapshot ?: "";
+			local.out.latestSnapshot = isLucliVersion(local.ls) ? local.ls : (arrayLen(local.out.snapshots) ? local.out.snapshots[1] : "");
+			return local.out;
+		} catch(e) {
+			cflog(log:"application", exception:e, type:"error");
+			return {};
+		}
+	}
+
+	// Fetch, and on success store in the cache. After a failure nothing is fetched again for a
+	// minute, so an unreachable host cannot slow down every request.
+	private struct function refreshLucliVersions() {
+		if (!isNull(variables.lucliFailedAt) && (getTickCount() - variables.lucliFailedAt) < 60000) return {};
+		local.t    = getTickCount();
+		local.data = fetchLucliVersions();
+		if (structIsEmpty(local.data)) {
+			variables.lucliFailedAt = getTickCount();
+			info("reading data from #this.LUCLI_URL#versions.json failed");
+			return {};
+		}
+		structDelete(variables, "lucliFailedAt");
+		info("reading data from #this.LUCLI_URL#versions.json took #getTickCount()-local.t#ms");
+		dlCachePut("lucliVersions", { data: local.data, cachedAt: now() });
+		return local.data;
+	}
+
+	// LuCLI releases and snapshots: { latestRelease, latestSnapshot, releases[], snapshots[] }.
+	// Memory > file > fetch, stale-while-revalidate (5 min). Returns {} when there is no data at all.
+	function getLucliVersions() {
+		local.cached = dlCacheGet("lucliVersions");
+		local.data   = local.cached.data ?: {};
+		local.age    = structKeyExists(local.cached, "cachedAt") ? dateDiff("n", local.cached.cachedAt, now()) : 999;
+		if (!structIsEmpty(local.data)) {
+			if (local.age >= 5 && dlStartRefresh("lucliVersions")) {
+				thread action="run" name="refresh-lucli-versions-#getTickCount()#" {
+					try {
+						refreshLucliVersions();
+					} catch(e) {
+						cflog(log:"application", exception:e, type:"error");
+					} finally {
+						dlEndRefresh("lucliVersions");
+					}
+				}
+			}
+			return local.data;
+		}
+		return refreshLucliVersions();
+	}
+
+	// the release struct for a version (the latest final release when version is empty), {} if unknown
+	function getLucliRelease(data, version="") {
+		local.ver = len(arguments.version) ? arguments.version : (arguments.data.latestRelease ?: "");
+		for (local.r in (arguments.data.releases ?: [])) {
+			if (local.r.version == local.ver) return local.r;
+		}
+		return {};
+	}
+
+	// Download links of one release, only for files that exist on that release. Every URL goes through
+	// the LuCLI host: [ { key, label, url, group } ] — group is "popular" or "other".
+	function lucliLinks(required struct release) {
+		local.v     = arguments.release.version;
+		local.base  = this.LUCLI_URL & "releases/" & local.v & "/";
+		local.has   = {};
+		for (local.a in arguments.release.assets) local.has[local.a] = true;
+		local.defs = [
+			{ key:"macos",     label:"macOS",             file:"lucli-#local.v#-macos",     group:"popular" },
+			{ key:"linux",     label:"Linux",             file:"lucli-#local.v#-linux",     group:"popular" },
+			{ key:"windows",   label:"Windows (.exe)",    file:"lucli-#local.v#.exe",       group:"popular" },
+			{ key:"bat",       label:"Windows (.bat)",    file:"lucli-#local.v#.bat",       group:"popular" },
+			{ key:"jar",       label:"lucli.jar",         file:"lucli-#local.v#.jar",       group:"popular" },
+			{ key:"zip",       label:"Windows (zip)",     file:"lucli-windows.zip",         group:"other" },
+			{ key:"checksums", label:"SHA-256 checksums", file:"checksums_sha256.txt",      group:"other" },
+			{ key:"notes",     label:"Release notes",     file:"RELEASE.md",                group:"other" }
+		];
+		local.out = [];
+		for (local.d in local.defs) {
+			if (!structKeyExists(local.has, local.d.file)) continue;
+			// the .bat launcher was replaced by the .exe, only show it when there is no .exe
+			if (local.d.key == "bat" && structKeyExists(local.has, "lucli-#local.v#.exe")) continue;
+			arrayAppend(local.out, { key:local.d.key, label:local.d.label, url:local.base & local.d.file, group:local.d.group });
+		}
+		return local.out;
+	}
+
+	// A release is worth listing when it has at least one runnable download.
+	function lucliHasDownloads(required struct release) {
+		for (local.l in lucliLinks(arguments.release)) {
+			if (local.l.group == "popular") return true;
+		}
+		return false;
+	}
+
+	// Download links of a snapshot. Without a version: the stable "latest" URLs.
+	function lucliSnapshotLinks(version="") {
+		local.latest = !len(arguments.version);
+		local.base   = this.LUCLI_URL & "snapshots/" & (local.latest ? "latest" : arguments.version) & "/";
+		local.n      = local.latest ? "lucli-snapshot" : "lucli-" & arguments.version;
+		return [
+			{ key:"macos",     label:"macOS",             url:local.base & local.n & "-macos" },
+			{ key:"linux",     label:"Linux",             url:local.base & local.n & "-linux" },
+			{ key:"windows",   label:"Windows (.exe)",    url:local.base & local.n & ".exe" },
+			{ key:"jar",       label:"lucli.jar",         url:local.base & local.n & ".jar" },
+			{ key:"checksums", label:"SHA-256 checksums", url:local.base & "SHA256SUMS" }
+		];
+	}
+
+	// Install one-liners: [ { id, label, cmd, primary } ]. Pass a version to pin it.
+	function lucliInstallCommands(version="") {
+		local.pin = len(arguments.version);
+		local.v   = arguments.version;
+		return [
+			{ id:"sh", primary:true, label:"macOS / Linux",
+				cmd: local.pin ? "curl -LsSf #this.LUCLI_SITE#install.sh | LUCLI_VERSION=#local.v# sh" : "curl -LsSf #this.LUCLI_SITE#install.sh | sh" },
+			{ id:"ps", primary:true, label:"Windows (PowerShell)",
+				cmd: local.pin
+					? 'powershell -ExecutionPolicy Bypass -NoProfile -Command "& { $env:LUCLI_VERSION=''#local.v#''; irm #this.LUCLI_SITE#install.ps1 | iex }"'
+					: 'powershell -ExecutionPolicy Bypass -NoProfile -Command "irm #this.LUCLI_SITE#install.ps1 | iex"' },
+			{ id:"brew", primary:false, label:"Homebrew",
+				cmd: "brew tap cybersonic/tap" & chr(10) & "brew install lucli" },
+			{ id:"scoop", primary:false, label:"Scoop",
+				cmd: "scoop bucket add cybersonic https://github.com/cybersonic/scoop-bucket.git" & chr(10) & "scoop install lucli" },
+			{ id:"docker", primary:false, label:"Docker",
+				cmd: "docker run --interactive markdrew/lucli:" & (local.pin ? local.v : "latest") & " repl" },
+			{ id:"apt", primary:false, label:"APT (Debian / Ubuntu)",
+				cmd: "curl -fsSL #this.LUCLI_SITE#apt/gpg.key | sudo tee /usr/share/keyrings/lucli-archive-keyring.asc >/dev/null" & chr(10)
+					& 'echo "deb [arch=amd64 signed-by=/usr/share/keyrings/lucli-archive-keyring.asc] #this.LUCLI_SITE#apt stable main" | sudo tee /etc/apt/sources.list.d/lucli.list >/dev/null' & chr(10)
+					& "sudo apt update" & chr(10) & "sudo apt install -y lucli" }
+		];
+	}
+
 	// ── Cache warmup ─────────────────────────────────────────────────────
 
 	function warmup() {
@@ -653,6 +852,14 @@ component accessors="false" {
 					info("cache warm: luceeVersionsList (#arrayLen(local.versions)# versions)");
 				} catch(e) {
 					info("cache warm fail: luceeVersionsList — #e.message#");
+				}
+
+				// LuCLI releases
+				try {
+					local.lucli = getLucliVersions();
+					info("cache warm: lucliVersions (#arrayLen(local.lucli.releases ?: [])# releases)");
+				} catch(e) {
+					info("cache warm fail: lucliVersions — #e.message#");
 				}
 
 				// Extension metadata (name, image, latest version)

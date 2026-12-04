@@ -2,6 +2,13 @@
 util = application.util;
 start=getTickCount();
 
+// LuCLI releases (cached, see Util.getLucliVersions). An empty struct hides the LuCLI section.
+lucli        = util.getLucliVersions();
+lucliRelease = isEmpty(lucli) ? {} : util.getLucliRelease(lucli);
+lucliShow    = !isEmpty(lucliRelease);
+// do not pin a page without the section in the HTML cache: the next request tries again
+if (!lucliShow) request.skipHtmlCache = true;
+
 // ── Config ──────────────────────────────────────────────────────────
 LTS_MINOR   = "7.1";
 GROUP_ID    = "org.lucee";
@@ -209,7 +216,7 @@ function loadGroupExtensions(groupId) {
 	<title>Downloads</title>
 	<link rel="icon" type="image/png" href="/res/favicon.png">
 	<cfinclude template="_lucee-head.cfm">
-	<link rel="stylesheet" href="/res/download.css?v=11">
+	<link rel="stylesheet" href="/res/download.css?v=12">
 </head>
 <body>
 <cfoutput>
@@ -403,6 +410,104 @@ function loadGroupExtensions(groupId) {
 <cfflush>
 <hr class="section-divider">
 
+<!--- ── LuCLI ── --->
+<cfif lucliShow>
+<cfset lucliLinks = util.lucliLinks(lucliRelease)>
+<cfset lucliCmds  = util.lucliInstallCommands()>
+<section class="lucli-section" id="lucli">
+	<h2 class="section-title">LuCLI</h2>
+	<p class="lucli-intro">
+		The Lucee command line: run CFML scripts and start a Lucee server for any project folder with a single command.
+		Works with Lucee 6.2 and later and needs Java 21 or newer.
+	</p>
+
+	<div class="lucli-grid">
+
+		<article class="track-card">
+			<div class="track-card-header">
+				<span class="track-badge cli">CLI</span>
+				<div class="track-meta">
+					<h2>#encodeForHTML(lucliRelease.version)#</h2>
+					<div class="track-label">Latest release</div>
+				</div>
+			</div>
+			<div class="track-card-body">
+				<div class="dl-group-label">Popular downloads</div>
+				<ul class="dl-list">
+					<cfloop array="#lucliLinks#" item="l">
+					<cfif l.group == "popular">
+					<li><a href="#encodeForHTMLAttribute(l.url)#">#encodeForHTML(l.label)#</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.LUCLI_INFO[l.key])#">i</i></li>
+					</cfif>
+					</cfloop>
+				</ul>
+				<details class="dl-other-formats">
+					<summary class="dl-group-label">Other downloads</summary>
+					<ul class="dl-list">
+						<cfloop array="#lucliLinks#" item="l">
+						<cfif l.group == "other">
+						<li><a href="#encodeForHTMLAttribute(l.url)#">#encodeForHTML(l.label)#</a> <i class="info-icon" data-tooltip="#encodeForHTMLAttribute(util.LUCLI_INFO[l.key])#">i</i></li>
+						</cfif>
+						</cfloop>
+					</ul>
+				</details>
+			</div>
+			<div class="track-card-footer">
+				<a href="/lucli.cfm">All releases</a>
+				<span class="footer-sep">|</span>
+				<a href="#encodeForHTMLAttribute(util.LUCLI_SITE)#docs/" target="_blank">Documentation</a>
+			</div>
+		</article>
+
+		<article class="track-card lucli-install">
+			<div class="track-card-header">
+				<span class="track-badge cli">Install</span>
+				<div class="track-meta">
+					<h2>One-line install</h2>
+					<div class="track-label">Installs the latest release</div>
+				</div>
+			</div>
+			<div class="track-card-body">
+				<cfloop array="#lucliCmds#" item="c">
+				<cfif c.primary>
+				<div class="dl-group-label">#encodeForHTML(c.label)#</div>
+				<div class="code-block">
+					<button class="copy-btn" data-copy="lucli-home-#c.id#">Copy</button>
+					<pre id="lucli-home-#c.id#">#encodeForHTML(c.cmd)#</pre>
+				</div>
+				</cfif>
+				</cfloop>
+				<details class="dl-other-formats">
+					<summary class="dl-group-label">More ways to install</summary>
+					<div class="lucli-more">
+						<cfloop array="#lucliCmds#" item="c">
+						<cfif !c.primary>
+						<div class="lucli-more-label">#encodeForHTML(c.label)#</div>
+						<div class="code-block">
+							<button class="copy-btn" data-copy="lucli-home-#c.id#">Copy</button>
+							<pre id="lucli-home-#c.id#">#encodeForHTML(c.cmd)#</pre>
+						</div>
+						</cfif>
+						</cfloop>
+					</div>
+				</details>
+			</div>
+			<div class="track-card-footer">
+				<a href="/lucli.cfm##install">Install a specific version</a>
+			</div>
+		</article>
+
+	</div><!--- .lucli-grid --->
+
+	<cfif len(lucli.latestSnapshot ?: "")>
+	<p class="text-muted text-small lucli-snapshot-note">
+		Preview build of the next version: <a href="/lucli.cfm##snapshots">#encodeForHTML(lucli.latestSnapshot)#</a>
+		&mdash; for testing only, use a release for anything lasting.
+	</p>
+	</cfif>
+</section>
+<hr class="section-divider">
+</cfif>
+
 <!--- ── Extensions ── --->
 <cfscript>
 extensions = [];
@@ -480,6 +585,22 @@ arraySort(extensions, function(a, b) { return compare(lCase(a.displayName), lCas
 </footer>
 
 </cfoutput>
+<script>
+document.querySelectorAll('.copy-btn').forEach(function(btn) {
+	btn.addEventListener('click', function() {
+		var pre = document.getElementById(btn.dataset.copy);
+		if (!pre || !navigator.clipboard) return;
+		navigator.clipboard.writeText(pre.textContent).then(function() {
+			btn.textContent = 'Copied!';
+			btn.classList.add('copied');
+			setTimeout(function() {
+				btn.textContent = 'Copy';
+				btn.classList.remove('copied');
+			}, 2000);
+		});
+	});
+});
+</script>
 <script>
 (function() {
 	var input   = document.getElementById('ext-search');

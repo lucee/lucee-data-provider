@@ -897,3 +897,26 @@ lucee-header a:hover { text-decoration: none; }
 	text-underline-offset: 3px;
 }
 .show-more-versions:hover { opacity: 0.75; }
+
+/* ── LuCLI section (home page) and /lucli.cfm ── */
+.lucli-section { padding: 40px 0 48px; }
+.lucli-intro { font-size: 14px; color: var(--muted); margin: -4px 0 20px; max-width: 760px; }
+.lucli-grid {
+	display: grid;
+	grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.7fr);
+	gap: 24px;
+}
+@media (max-width: 800px) { .lucli-grid { grid-template-columns: 1fr; } }
+.track-badge.cli { background: rgba(0,112,204,0.12); color: var(--primary); }
+.lucli-install .code-block { margin-bottom: 10px; }
+.lucli-install .code-block pre,
+.lucli-more .code-block pre { padding-right: 72px; }
+.lucli-more { margin-top: 12px; }
+.lucli-more .code-block { margin-top: 8px; }
+.lucli-more-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 12px; }
+.lucli-snapshot-note { margin-top: 14px; }
+.lucli-block { margin-bottom: 36px; }
+.lucli-block h2 { font-size: 20px; font-weight: 600; margin-bottom: 12px; }
+/* one-liners wrap instead of scrolling sideways */
+.lucli-install .code-block pre,
+.lucli-more .code-block pre { white-space: pre-wrap; word-break: break-word; }
