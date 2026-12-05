@@ -1,16 +1,34 @@
-// Reads artifacts straight from the S3 bucket behind cdn.lucee.org (AWS Signature Version 4),
-// instead of going through CloudFront. Used for everything the worker fetches from the CDN
+// Reads artifacts straight from the S3 bucket behind the HTTP origin (AWS Signature Version 4),
+// instead of going through the origin host. Used for everything the worker fetches from the CDN
 // upstream: existence checks (HEAD), the R2 fill on a miss (GET) and checksum downloads (GET).
 //
 // - Needs the secrets S3_UPSTREAM_ACCESS_KEY_ID and S3_UPSTREAM_SECRET_ACCESS_KEY. Without
 //   them every request goes to the CDN URL as before.
 // - An S3 key is the path of the CDN URL (org/lucee/..., or a flat name such as 6.2.0.321.lco):
-//   the bucket is served at the root of cdn.lucee.org. R2_SNAPSHOT_PREFIX only exists in R2.
+//   the bucket is served at the root of the HTTP origin. R2_SNAPSHOT_PREFIX only exists in R2.
 // - Answers are rebuilt from a short list of headers: no x-amz-* headers and no S3 error XML
 //   ever leave this module. 404 stays 404; any other S3 failure falls back to the CDN URL.
 import type { BridgeConfig } from "./config";
 
-export const DEFAULT_S3_UPSTREAM_URL = "https://cdn.lucee.org/";
+export const DEFAULT_S3_UPSTREAM_URL = "https://cdn-s3.lucee.org/";
+/** hostname of DEFAULT_S3_UPSTREAM_URL; download URLs shown to clients use PUBLIC_ORIGIN_HOST instead */
+export const ORIGIN_HOST = "cdn-s3.lucee.org";
+export const PUBLIC_ORIGIN_HOST = "cdn.lucee.org";
+export const PUBLIC_ORIGIN_URL = "https://cdn.lucee.org/";
+
+/** rewrite a URL on the origin host to the public host; other URLs are left as they are */
+export function toPublicOriginUrl(url: string): string {
+	try {
+		const parsed = new URL(url);
+		if (parsed.hostname.toLowerCase() === ORIGIN_HOST) {
+			parsed.hostname = PUBLIC_ORIGIN_HOST;
+			return parsed.href;
+		}
+	} catch {
+		/* not a URL */
+	}
+	return url;
+}
 export const DEFAULT_S3_UPSTREAM_BUCKET = "lucee-downloads";
 export const DEFAULT_S3_UPSTREAM_REGION = "eu-west-1";
 

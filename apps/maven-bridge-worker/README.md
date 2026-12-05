@@ -22,7 +22,7 @@ Two kinds of groups, configured in `EXTENSION_PROVIDERS`:
 - **REST provider groups** (`io.forgebox`): the provider's `/rest/extension/provider/info` index is
   translated into Maven metadata; `.lex` files redirect (302) to the provider download URL; poms are
   generated.
-- **Upstream mirror groups** (`org.lucee` → `https://cdn.lucee.org/`): metadata and indexes are passed
+- **Upstream mirror groups** (`org.lucee` → `https://cdn-s3.lucee.org/`): metadata and indexes are passed
   through from the upstream; files redirect (302) to the upstream. Lucee core files (`org.lucee:lucee`)
   are looked up in this order: GitHub Releases (7.1+ final/RC jar, lco, war, light, zero, express),
   the Maven layout on the CDN (`org/lucee/lucee/8.0.1.12-SNAPSHOT/lucee-8.0.1.12-SNAPSHOT.pom`, also
@@ -198,7 +198,7 @@ curl -H "X-Flush-Token: $FLUSH_TOKEN" "https://mvn.lucee-services.com/org/lucee/
 | `R2_SNAPSHOT_PREFIX` | `snapshots/` | key prefix (after `R2_PREFIX`) of the SNAPSHOT files the worker stores; never empty |
 | `S3_UPSTREAM_BUCKET` | `lucee-downloads` | S3 bucket behind the CDN origin; see [S3 upstream](#s3-upstream) |
 | `S3_UPSTREAM_REGION` | `eu-west-1` | AWS region of that bucket |
-| `S3_UPSTREAM_URL` | `https://cdn.lucee.org/` | CDN origin the bucket is served at; only URLs below it are read from S3 (optional, not set in `wrangler.toml`) |
+| `S3_UPSTREAM_URL` | `https://cdn-s3.lucee.org/` | origin the bucket is served at; only URLs below it are read from S3 |
 | `R2_SNAPSHOT_RETENTION_DAYS` | `90` | stored SNAPSHOT files are deleted by an R2 lifecycle rule this many days after they were stored (`0` = never); applied by `scripts/provision.mjs` on deploy |
 
 Secrets: `FLUSH_TOKEN` (`wrangler secret put FLUSH_TOKEN`; CI sets it from the
@@ -211,7 +211,7 @@ Bindings: KV `BRIDGE_CACHE` (namespace `lucee-maven-bridge-cache`), R2 `ARTIFACT
 
 ### S3 upstream
 
-Everything the worker fetches from the CDN upstream (`https://cdn.lucee.org/`) can be read straight
+Everything the worker fetches from the CDN upstream (`https://cdn-s3.lucee.org/`) can be read straight
 from the S3 bucket behind it with AWS Signature Version 4 requests, without going through CloudFront:
 the existence checks (`HEAD`), the R2 fill on a miss (`GET`) and the downloads for computed checksums.
 It is used when both secrets `S3_UPSTREAM_ACCESS_KEY_ID` and `S3_UPSTREAM_SECRET_ACCESS_KEY` are set

@@ -1,6 +1,6 @@
 // The answers of the extension provider, port of list(), getExtensionDetail() and getDownloadUrl() of
 // services/ExtensionMetadataReader.cfc on top of an ExtensionIndex.
-import type { Config } from "./config";
+import { toPublicOriginUrl, type Config } from "./config";
 import type { MavenExtensionSource } from "./maven";
 import type { CfQuery, ExtensionIndex, Logos, Row } from "./types";
 import { checkVersionGTE, compareNoCase, coreVersionParts, effectiveMinCore, fitsCoreVersion, matchesReleaseType } from "./versions";
@@ -197,7 +197,7 @@ export class ExtensionProvider {
 	 */
 	async downloadUrl(fileName: string): Promise<string> {
 		const location = this.index.locations[fileName];
-		if (location?.source === "bucket" && this.config.mavenCdnUrl.length) return this.config.mavenCdnUrl + location.path;
+		if (location?.source === "bucket" && this.config.mavenCdnUrl.length) return toPublicOriginUrl(this.config.mavenCdnUrl + location.path);
 		if (location?.source === "repo") {
 			const resolved = await this.source.getFileUrl(location.artifact, location.version, location.repos);
 			if (resolved.length) return resolved;

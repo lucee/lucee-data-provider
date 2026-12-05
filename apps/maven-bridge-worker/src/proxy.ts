@@ -7,7 +7,7 @@ import { fetchAndFill, fillOnly, isImmutableArtifact, isStorableFile, serveFromR
 import type { BridgeRegistry } from "./registry";
 import { USER_AGENT } from "./store";
 import { renderListingPage } from "./chrome";
-import type { UpstreamFetcher } from "./s3-upstream";
+import { toPublicOriginUrl, type UpstreamFetcher } from "./s3-upstream";
 import type { BridgeSupport, ParsedPath, ParsedType } from "./support";
 
 const TEXT = "text/plain; charset=utf-8";
@@ -28,7 +28,7 @@ export function textResponse(status: number, contentType: string, body: string):
 }
 
 export function redirectResponse(location: string): Response {
-	return new Response("", { status: 302, headers: { "content-type": TEXT, location } });
+	return new Response("", { status: 302, headers: { "content-type": TEXT, location: toPublicOriginUrl(location) } });
 }
 
 /** normalizeTargetPage() (Application.cfc) followed by normalizePath() (BridgeProxy.cfc) */

@@ -13,7 +13,7 @@ import { writeFileSync } from "node:fs";
 
 const LIVE = "https://extension.lucee.org/rest/extension/provider";
 const EXT_CDN = "https://ext.lucee.org/";
-const CDN = "https://cdn.lucee.org/org/lucee/";
+const CDN = "https://cdn-s3.lucee.org/org/lucee/";
 const REPOS = ["https://repo1.maven.org/maven2/", "https://central.sonatype.com/repository/maven-snapshots/", "https://maven.lucee-services.com/"];
 const IDS = {
 	"D46D49C3-EB85-8D97-30BEC2F38561E985": "documentation-extension",
@@ -94,7 +94,7 @@ for (const path of [...new Set(paths)]) {
 	responses.push({ path, status: res.status, location: res.location, contentType: res.contentType, body });
 	// the maven-metadata.xml of a snapshot version the provider redirects to
 	const m = res.location && /^(.*\/org\/lucee\/([^/]+)\/([^/]+-SNAPSHOT)\/)/.exec(res.location);
-	if (m) for (const repo of [...REPOS, "https://cdn.lucee.org/"]) await record(`${repo}org/lucee/${m[2]}/${m[3]}/maven-metadata.xml`);
+	if (m) for (const repo of [...REPOS, "https://cdn-s3.lucee.org/"]) await record(`${repo}org/lucee/${m[2]}/${m[3]}/maven-metadata.xml`);
 	console.log(res.status, path, res.location ?? "");
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mavenRepos, parseCfBoolean, readConfig } from "../src/config";
+import { mavenRepos, parseCfBoolean, readConfig, toPublicOriginUrl } from "../src/config";
 import { parseManifest, probePackaging, readLex } from "../src/lex";
 import { checkVersionGTE, effectiveMinCore, fitsCoreVersion, matchesReleaseType, sortableVersionString } from "../src/versions";
 import { encodeForHtml } from "../src/index";
@@ -75,7 +75,7 @@ describe("config", () => {
 		const config = readConfig({ S3_EXTENSIONS_CDN_URL: "https://ext.example.org", EXTENSIONS_MAVEN_REPOS_SNAPSHOTS: "none", LUCEE_MVN_REPO_MIXED: "https://a/, https://a/ ,https://b" });
 		expect(config.extensionsCdnUrl).toBe("https://ext.example.org/");
 		expect(config.metaUrl).toBe("https://ext.example.org/extensions.json");
-		expect(config.mavenCdnUrl).toBe("https://cdn.lucee.org/org/lucee/");
+		expect(config.mavenCdnUrl).toBe("https://cdn-s3.lucee.org/org/lucee/");
 		expect(config.releaseRepos).toEqual(["https://repo1.maven.org/maven2/"]);
 		expect(config.snapshotRepos).toEqual([]);
 		expect(config.mixedRepos).toEqual(["https://a/", "https://b/"]);
@@ -138,5 +138,13 @@ describe("lex files", () => {
 		const url = "https://repo.example.org/broken.lex";
 		mockFetch({ [url]: "not a zip" });
 		await expect(readLex(url)).rejects.toThrow("not a zip file");
+	});
+});
+
+describe("toPublicOriginUrl", () => {
+	it("rewrites the origin host to the public host and leaves other URLs alone", () => {
+		expect(toPublicOriginUrl("https://cdn-s3.lucee.org/org/lucee/a.lex")).toBe("https://cdn.lucee.org/org/lucee/a.lex");
+		expect(toPublicOriginUrl("https://cdn.example.org/org/lucee/a.lex")).toBe("https://cdn.example.org/org/lucee/a.lex");
+		expect(toPublicOriginUrl("https://ext.lucee.org/a.lex")).toBe("https://ext.lucee.org/a.lex");
 	});
 });

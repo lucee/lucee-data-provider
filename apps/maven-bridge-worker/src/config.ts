@@ -59,7 +59,7 @@ export function parseMetadataSource(value: unknown): MetadataSource {
 export function defaultProviders(): ProviderEntry[] {
 	return [
 		{ provider: "https://www.forgebox.io", groupId: "io.forgebox" },
-		{ provider: "https://extension.lucee.org", groupId: "org.lucee", upstream: "https://cdn.lucee.org/" }
+		{ provider: "https://extension.lucee.org", groupId: "org.lucee", upstream: "https://cdn-s3.lucee.org/" }
 	];
 }
 

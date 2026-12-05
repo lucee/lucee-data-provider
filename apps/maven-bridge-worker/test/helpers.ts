@@ -6,7 +6,8 @@ import worker from "../src/index";
 import forgebox from "./fixtures/forgebox-info.json";
 
 export const ORIGIN = "https://mvn.lucee-services.com";
-export const CDN = "https://cdn.lucee.org/";
+export const CDN = "https://cdn-s3.lucee.org/";
+export const PUBLIC_CDN = "https://cdn.lucee.org/";
 export const GITHUB = "https://github.com/lucee/Lucee/releases/download/";
 
 export type Route = (req: Request) => Response | Promise<Response> | undefined;

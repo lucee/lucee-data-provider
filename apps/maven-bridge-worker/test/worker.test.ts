@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import worker from "../src/index";
-import { CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState, testEnv, type Route } from "./helpers";
+import { CDN, PUBLIC_CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState, testEnv, type Route } from "./helpers";
 
 const bindings = env as unknown as Env;
 const R2 = { R2_MODE: "serve" } as const;
@@ -62,7 +62,7 @@ describe("upstream mirror (org.lucee)", () => {
 		mockFetch({ ...baseRoutes(), [CDN + path]: "lex" });
 		const res = await call("/" + path);
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + path);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + path);
 		expect(calls).toContain(`HEAD ${CDN}${path}`);
 	});
 
@@ -84,7 +84,7 @@ describe("upstream mirror (org.lucee)", () => {
 		mockFetch({ ...baseRoutes(), [`${CDN}lucee-light-6.2.0.321.jar`]: "jar" });
 		const res = await call("/org/lucee/lucee/6.2.0.321/lucee-6.2.0.321-light.jar");
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(`${CDN}lucee-light-6.2.0.321.jar`);
+		expect(res.headers.get("location")).toBe(`${PUBLIC_CDN}lucee-light-6.2.0.321.jar`);
 		expect(calls.some((c) => c.includes("github.com"))).toBe(false);
 		// the Maven layout is checked first
 		const maven = calls.indexOf(`HEAD ${CDN}org/lucee/lucee/6.2.0.321/lucee-6.2.0.321-light.jar`);
@@ -102,7 +102,7 @@ describe("upstream mirror (org.lucee)", () => {
 		mockFetch({ ...baseRoutes(), [CDN + path]: "<project/>" });
 		const res = await call("/" + path);
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + path);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + path);
 		// poms are never GitHub Release assets, and the legacy flat name is not needed
 		expect(calls.some((c) => c.includes("github.com"))).toBe(false);
 		expect(calls).not.toContain(`HEAD ${CDN}lucee-${version}.pom`);
@@ -113,9 +113,9 @@ describe("upstream mirror (org.lucee)", () => {
 		const lco = "org/lucee/lucee/8.0.1.12-SNAPSHOT/lucee-8.0.1.12-SNAPSHOT.lco";
 		mockFetch({ ...baseRoutes(), [CDN + jar]: "jar", [CDN + lco]: "lco", [`${CDN}lucee-8.0.1.12-SNAPSHOT.jar`]: "jar" });
 		const res = await call("/" + jar);
-		expect(res.headers.get("location")).toBe(CDN + jar);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + jar);
 		const resLco = await call("/" + lco);
-		expect(resLco.headers.get("location")).toBe(CDN + lco);
+		expect(resLco.headers.get("location")).toBe(PUBLIC_CDN + lco);
 	});
 
 	it("prefers GitHub Releases over the Maven layout for 7.1+ jars", async () => {
@@ -131,7 +131,7 @@ describe("upstream mirror (org.lucee)", () => {
 		const maven = "org/lucee/lucee/8.0.0.294-RC/lucee-8.0.0.294-RC.jar";
 		mockFetch({ ...baseRoutes(), [CDN + maven]: "jar", [`${CDN}lucee-8.0.0.294-RC.jar`]: "jar" });
 		const res = await call("/" + maven);
-		expect(res.headers.get("location")).toBe(CDN + maven);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + maven);
 	});
 
 	it("still falls back to the legacy name when the Maven-layout check fails", async () => {
@@ -146,7 +146,7 @@ describe("upstream mirror (org.lucee)", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const res = await call("/org/lucee/lucee/6.2.0.321/lucee-6.2.0.321.jar");
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(`${CDN}lucee-6.2.0.321.jar`);
+		expect(res.headers.get("location")).toBe(`${PUBLIC_CDN}lucee-6.2.0.321.jar`);
 	});
 
 	it("answers 404 for a core file missing in every layout", async () => {
@@ -259,7 +259,7 @@ describe("R2", () => {
 		mockFetch({ ...baseRoutes(), [CDN + path]: body });
 		const res = await call("/" + path, {}, R2);
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + path);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + path);
 		expect(await bindings.ARTIFACTS!.head(path)).toBeNull();
 	});
 
@@ -464,7 +464,7 @@ describe("R2 fill-on-miss", () => {
 		});
 		const res = await call("/" + path, {}, FILL);
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + path);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + path);
 		expect(await bindings.ARTIFACTS!.head(path)).toBeNull();
 	});
 
@@ -530,7 +530,7 @@ describe("R2 fill-on-miss", () => {
 		});
 		const res = await call("/" + path, {}, FILL);
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + path);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + path);
 		expect(await bindings.ARTIFACTS!.head(path)).toBeNull();
 	});
 
@@ -870,11 +870,11 @@ describe("checksums (org.lucee)", () => {
 		mockFetch({ ...baseRoutes(), [`${CDN}${rc}.jar.sha1`]: "abc", [`${CDN}lucee-6.2.0.321.jar.sha1`]: "def", [`${CDN}6.2.0.321.lco.sha1`]: "ghi" });
 		const maven = await call(`/${rc}.jar.sha1`);
 		expect(maven.status).toBe(302);
-		expect(maven.headers.get("location")).toBe(`${CDN}${rc}.jar.sha1`);
+		expect(maven.headers.get("location")).toBe(`${PUBLIC_CDN}${rc}.jar.sha1`);
 		const legacy = await call("/org/lucee/lucee/6.2.0.321/lucee-6.2.0.321.jar.sha1");
-		expect(legacy.headers.get("location")).toBe(`${CDN}lucee-6.2.0.321.jar.sha1`);
+		expect(legacy.headers.get("location")).toBe(`${PUBLIC_CDN}lucee-6.2.0.321.jar.sha1`);
 		const lco = await call("/org/lucee/lucee/6.2.0.321/lucee-6.2.0.321.lco.sha1");
-		expect(lco.headers.get("location")).toBe(`${CDN}6.2.0.321.lco.sha1`);
+		expect(lco.headers.get("location")).toBe(`${PUBLIC_CDN}6.2.0.321.lco.sha1`);
 	});
 
 	it("computes an extension md5 when the CDN only has the sha1", async () => {

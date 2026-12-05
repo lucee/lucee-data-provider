@@ -4,7 +4,8 @@ import { EMPTY_COLUMNS } from "../src/builder";
 import { buildZip, type Route } from "./helpers";
 
 export const EXT_CDN = "https://ext.lucee.org/";
-export const CDN = "https://cdn.lucee.org/org/lucee/";
+export const CDN = "https://cdn-s3.lucee.org/org/lucee/";
+export const PUBLIC_CDN = "https://cdn.lucee.org/org/lucee/";
 export const REPO1 = "https://repo1.maven.org/maven2/";
 export const SNAPSHOTS = "https://central.sonatype.com/repository/maven-snapshots/";
 export const MIXED = "https://maven.lucee-services.com/";

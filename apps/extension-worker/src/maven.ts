@@ -1,6 +1,6 @@
 // Port of services/MavenExtensionSource.cfc (LDEV-6789): the extensions published to Maven repositories,
 // the same repositories Lucee core uses (releases, snapshots and the "mixed" Lucee repository), and
-// (LDEV-6789) the Maven layout of the core bucket (cdn.lucee.org/org/lucee/), read over http.
+// (LDEV-6789) the Maven layout of the core bucket (org/lucee/), read over http.
 import type { Config } from "./config";
 import { httpGet, mapLimit, type HttpResult } from "./http";
 import { groupArtifacts, metadataVersions, snapshotVersions } from "./xml";

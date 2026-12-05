@@ -92,7 +92,7 @@ the logos), ~200 small metadata files and the discovered extensions; it runs in 
 | Variable | Default | |
 |----------|---------|---|
 | `S3_EXTENSIONS_CDN_URL` | `https://ext.lucee.org/` | flat extension files, the download fallback |
-| `S3_CORE_CDN_URL` | `https://cdn.lucee.org/` | core bucket with the Maven layout |
+| `S3_CORE_CDN_URL` | `https://cdn-s3.lucee.org/` | core bucket with the Maven layout |
 | `S3_EXTENSIONS_MAVEN_PATH` | `org/lucee/` | path of the extensions in the core bucket, empty: none |
 | `EXTENSIONS_MAVEN_REPOS_ENABLED` | `true` | `false`: no Maven repositories |
 | `EXTENSIONS_MAVEN_REPOS_RELEASES` (`LUCEE_MVN_REPO_RELEASES`) | `https://repo1.maven.org/maven2/` | comma separated, `none` for none |
