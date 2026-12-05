@@ -197,6 +197,27 @@ export const plainUpstream: UpstreamFetcher = {
 
 let loggedMissingCredentials = false;
 
+/** a failed S3 answer is at most diagnosed this often per isolate (milliseconds): the diagnosis is an extra request */
+const DIAGNOSIS_INTERVAL_MS = 60_000;
+let lastDiagnosis = 0;
+
+/** forgets when the last diagnosis ran (tests) */
+export function resetS3Diagnosis(): void {
+	lastDiagnosis = 0;
+}
+
+/** "Code (Message)" of an S3 error answer, e.g. "AccessDenied (Access Denied)"; only these two fields, nothing else of the XML */
+async function s3ErrorOf(res: Response): Promise<string> {
+	try {
+		const text = (await res.text()).slice(0, 4000);
+		const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1];
+		const message = /<Message>([^<]{1,200})<\/Message>/.exec(text)?.[1];
+		return code ? (message ? `${code} (${message})` : code) : "no error code in the answer";
+	} catch {
+		return "answer not readable";
+	}
+}
+
 export class S3Upstream implements UpstreamFetcher {
 	constructor(private readonly settings: S3UpstreamSettings) {}
 
@@ -235,6 +256,28 @@ export class S3Upstream implements UpstreamFetcher {
 		});
 	}
 
+	/**
+	 * A HEAD answer has no body, so a 403 does not say why. Repeats the request once as a GET of the first byte
+	 * and returns what that says, for the log: " [diagnostic GET bytes=0-0: HTTP 404]" means the signature and
+	 * the permissions are fine and only the HEAD was refused, " [diagnostic GET bytes=0-0: HTTP 403 AccessDenied (...)]" means the
+	 * permissions (or an explicit deny) are what refuses. At most once a minute per isolate.
+	 */
+	private async diagnoseHead403(key: string, host: string, init: { headers?: Record<string, string>; signal?: AbortSignal }): Promise<string> {
+		const now = Date.now();
+		if (now - lastDiagnosis < DIAGNOSIS_INTERVAL_MS) return "";
+		lastDiagnosis = now;
+		try {
+			const res = await this.fromS3(key, host, { method: "GET", headers: { ...init.headers, range: "bytes=0-0" }, signal: init.signal });
+			if (res.status === 200 || res.status === 206 || res.status === 404) {
+				await res.body?.cancel();
+				return ` [diagnostic GET bytes=0-0: HTTP ${res.status}]`;
+			}
+			return ` [diagnostic GET bytes=0-0: HTTP ${res.status} ${await s3ErrorOf(res)}]`;
+		} catch {
+			return " [diagnostic GET bytes=0-0 failed]";
+		}
+	}
+
 	async fetch(url: string, init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<UpstreamResult> {
 		const key = s3KeyOfUrl(this.settings.baseUrl, url);
 		if (key === undefined) return plainUpstream.fetch(url, init);
@@ -262,9 +305,14 @@ export class S3Upstream implements UpstreamFetcher {
 				if (download) console.log(`maven-bridge upstream=s3 GET [${key}] HTTP ${res.status}`);
 				return { response: sanitized(res), via: "s3" };
 			}
-			// not the object, not a clean "missing": credentials, policy, region or an S3 outage; the answer body is never used
-			await res.body?.cancel();
+			// not the object, not a clean "missing": credentials, policy, region or an S3 outage; the answer is never used,
+			// only its error code goes to the log
 			reason = `HTTP ${res.status}`;
+			if (method === "GET") reason += ` [${await s3ErrorOf(res)}]`;
+			else {
+				await res.body?.cancel();
+				if (res.status === 403) reason += await this.diagnoseHead403(key, host, init);
+			}
 		} catch (e) {
 			if (init.signal?.aborted) throw e;
 			reason = "request failed";

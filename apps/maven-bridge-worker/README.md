@@ -232,6 +232,11 @@ Without them everything works as before, through the CDN URL.
   `maven-bridge upstream=s3 GET [<key>] HTTP 200` (served from S3),
   `maven-bridge upstream=cdn GET [<key>] (S3 not configured)` (secrets missing),
   `maven-bridge upstream=cdn GET [<key>] (S3 fallback)` plus a warning `upstream=s3 <METHOD> [<key>] HTTP 403, falling back to the CDN`.
+  A failed GET also logs S3's error code, e.g. `HTTP 403 [SignatureDoesNotMatch (...)]`. A HEAD has no body, so after a
+  403 on a HEAD the worker repeats it once as a signed GET of the first byte and logs what S3 says, e.g.
+  `HTTP 403 [diagnostic GET bytes=0-0: HTTP 403 AccessDenied (Access Denied)], falling back to the CDN` (permissions) or
+  `[diagnostic GET bytes=0-0: HTTP 404]` (only the HEAD is refused). At most once a minute per isolate; only the error
+  code and message are logged, never the credentials.
 - **Cost of signing:** one SHA-256 and one HMAC per request; the derived signing key is cached per day.
 
 ### Generated metadata
