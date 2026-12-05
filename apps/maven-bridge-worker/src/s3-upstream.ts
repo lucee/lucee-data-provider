@@ -12,7 +12,7 @@ import type { BridgeConfig } from "./config";
 
 export const DEFAULT_S3_UPSTREAM_URL = "https://cdn.lucee.org/";
 export const DEFAULT_S3_UPSTREAM_BUCKET = "lucee-downloads";
-export const DEFAULT_S3_UPSTREAM_REGION = "us-east-1";
+export const DEFAULT_S3_UPSTREAM_REGION = "eu-west-1";
 
 /** which source answered: the S3 bucket, the CDN URL, or an URL that is not part of the S3 mapping (e.g. GitHub Releases) */
 export type UpstreamVia = "s3" | "cdn" | "direct";

@@ -80,7 +80,7 @@ export interface Env {
 	S3_UPSTREAM_SECRET_ACCESS_KEY?: string;
 	/** S3 bucket behind the CDN origin. Default "lucee-downloads". */
 	S3_UPSTREAM_BUCKET?: string;
-	/** AWS region of that bucket. Default "us-east-1". */
+	/** AWS region of that bucket. Default "eu-west-1". */
 	S3_UPSTREAM_REGION?: string;
 	/** CDN origin the bucket is served at; its URLs are mapped to S3 keys. Default "https://cdn.lucee.org/". */
 	S3_UPSTREAM_URL?: string;

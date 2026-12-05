@@ -76,7 +76,7 @@ CHECKSUM_INLINE_MAX_MB = "16"
 #   wrangler secret put S3_UPSTREAM_SECRET_ACCESS_KEY
 # Without the secrets the CDN URL is used, as before.
 S3_UPSTREAM_BUCKET = "lucee-downloads"
-S3_UPSTREAM_REGION = "us-east-1"
+S3_UPSTREAM_REGION = "eu-west-1"
 # FLUSH_TOKEN is a secret: wrangler secret put FLUSH_TOKEN (flush is disabled without it)
 
 # R2 object-created events (Put, Copy, CompleteMultipartUpload) should be sent to this
