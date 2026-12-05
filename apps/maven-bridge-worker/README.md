@@ -1,11 +1,11 @@
 # Maven bridge worker
 
-Cloudflare Worker port of [`apps/maven-bridge`](../maven-bridge) — the Maven repository layout behind
-`maven.lucee-services.com`. It serves the same paths with the same answers, without a JVM and
-without Cloud Run, and it can serve artifacts straight from Cloudflare R2.
+Cloudflare Worker that serves the Maven repository layout behind
+`maven.lucee-services.com`. It serves the same paths the retired CFML Cloud Run
+app used to, without a JVM and without Cloud Run, and it can serve artifacts
+straight from Cloudflare R2.
 
 It serves **`maven.lucee-services.com`** and the test hostname **`mvn.lucee-services.com`**.
-The Cloud Run service stays deployed as a rollback until it is retired.
 
 ## What it does
 
@@ -388,7 +388,7 @@ It exits with 1 when anything differs.
      artifact from its source once, on the first request. Rollback: remove `maven.lucee-services.com`
      from `R2_HOSTS` and deploy; that hostname goes back to the upstream redirects.
 
-## Differences from `apps/maven-bridge`
+## Differences from the retired CFML bridge
 
 - Health is also served on `/health` and `/healthcheck`; the CFML `describe` output is not served.
 - Unknown (non-Maven) paths answer a plain text 404 instead of the Tomcat error page.

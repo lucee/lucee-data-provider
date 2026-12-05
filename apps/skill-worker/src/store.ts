@@ -1,4 +1,4 @@
-// Mirror of the skill files in KV (replaces the /downloads volume of apps/skill).
+// Mirror of the skill files in KV (replaces the /downloads volume of the retired CFML skill app).
 import type { SkillDef } from "./config";
 
 export interface CachedSkill {

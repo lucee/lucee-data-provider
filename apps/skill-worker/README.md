@@ -1,7 +1,7 @@
 # Skill worker
 
-Cloudflare Worker port of [`apps/skill`](../skill), the site that serves the Lucee skill file for AI
-assistants. It serves the same paths with the same answers, without a container and without Cloud Run.
+Cloudflare Worker that serves the Lucee skill file. It serves the same paths the retired CFML
+Cloud Run app used to, without a container and without Cloud Run.
 
 It serves:
 
@@ -12,8 +12,6 @@ It serves:
 | `skill.lucee.io` | production; Cloudflare for SaaS custom hostname on the `lucee-services.com` zone, with the Worker route `skill.lucee.io/*`. In Route 53 it is a CNAME to `skill.lucee-services.com` |
 | `skills.lucee.io` | same as `skill.lucee.io`, with the Worker route `skills.lucee.io/*` |
 
-The old Cloud Run service is left running until it is retired; it is no longer deployed to.
-
 ## What it does
 
 | Path | Answer |
@@ -23,10 +21,10 @@ The old Cloud Run service is left running until it is retired; it is no longer d
 | `/skills.json` | the mirrored manifest (`application/json; charset=utf-8`) |
 | `/skill/<id>.md` | a topic index listed in `skills.json` (`text/markdown; charset=utf-8`); ids not in the manifest answer `404` |
 | `/health`, `/health.cfm` | `ok`, or `503 <file> not available` when a skill cannot be loaded |
-| `/res/*` | static assets (`public/res`, kept in sync with `apps/skill/www/res`, including the shared `lucee-header`) |
+| `/res/*` | static assets (`public/res`, including the shared `lucee-header`) |
 | anything else | `404 Not Found`; methods other than `GET`/`HEAD` answer `405` |
 
-The landing page HTML in `src/landing.ts` and the assets under `public/res` are a port of `apps/skill/www`. When the header or CSS in `apps/skill/www` changes, copy `apps/skill/www/res` into `public/res` again and update `renderLanding` to match `index.cfm`.
+The landing page HTML lives in `src/landing.ts` and the assets under `public/res`.
 
 ### Mirroring
 
@@ -119,7 +117,7 @@ npm run compare -- --target http://127.0.0.1:8787 --verbose   # against `wrangle
 npm run compare -- --paths my-paths.txt --strict
 ```
 
-## Differences to apps/skill
+## Differences from the retired CFML site
 
 - The skill file is served with `ETag`, `Last-Modified` and `cache-control`, and `HEAD` and
   conditional requests are handled.
@@ -134,11 +132,9 @@ npm run compare -- --paths my-paths.txt --strict
 - The landing page HTML-encodes fewer characters (e.g. `:`, `/`, `(`, `—` stay as they are); the
   rendered page is the same.
 
-## Hostnames and the old Cloud Run service
+## Hostnames
 
-The cutover is done. `skill.lucee-services.com`, `skill.lucee.io` and `skills.lucee.io` are served by
-this worker. Do not deploy [`apps/skill`](../skill) to Google Cloud Run any more; that service stays
-as it is until it is deleted by hand.
+`skill.lucee-services.com`, `skill.lucee.io` and `skills.lucee.io` are served by this worker.
 
 `skill.lucee.io` and `skills.lucee.io` must keep their Cloudflare for SaaS records in Route 53
 (`_acme-challenge.*` CNAME and `_cf-custom-hostname.*` TXT) and the matching custom hostnames and

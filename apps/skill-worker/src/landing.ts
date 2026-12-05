@@ -1,4 +1,4 @@
-// Port of apps/skill/www/index.cfm (landing page).
+// Port of the retired CFML skill landing page (formerly apps/skill/www/index.cfm).
 import { lastModifiedOf, type CachedSkill } from "./store";
 
 export interface SkillInfo {
