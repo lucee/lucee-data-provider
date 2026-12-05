@@ -1,12 +1,12 @@
 # Cloud Build trigger included-files filters
 
-The four Cloud Run services in project `fine-way-396107` (region `europe-west1`) each have a Cloud Build GitHub trigger on `^main$` in this repository. Included-files filters are trigger settings in GCP. Git cannot apply them. After changing this file, run `devops/cloudbuild-trigger-filters.sh --apply` (or follow the console steps below) so the filters in GCP match the lists here.
+The three Cloud Run services in project `fine-way-396107` (region `europe-west1`) each have a Cloud Build GitHub trigger on `^main$` in this repository. Included-files filters are trigger settings in GCP. Git cannot apply them. After changing this file, run `devops/cloudbuild-trigger-filters.sh --apply` (or follow the console steps below) so the filters in GCP match the lists here.
 
 A push to `main` starts a build only when at least one changed path matches that trigger's globs. Without a filter, every push rebuilds and deploys the service.
 
-`lucee-update` already has a filter. The other three did not, which is why a change such as #193 also rebuilt `forgebox`, `skill` and `lucee-data-provider`.
+The `apps/skill` README says that Cloud Run service should no longer be deployed (live traffic is on Cloudflare Workers). The trigger still exists and still deploys. This file only documents the filters; it does not disable the triggers.
 
-The `apps/skill` and `apps/maven-bridge` READMEs say those Cloud Run services should no longer be deployed (live traffic is on Cloudflare Workers). The triggers still exist and still deploy. This file only documents their filters; it does not disable the triggers.
+The former Cloud Run service `forgebox` (`apps/maven-bridge`) has been removed. `maven.lucee-services.com` is served by the Cloudflare Worker in `apps/maven-bridge-worker`. The Cloud Build trigger `rmgpgab-forgebox-europe-west1-lucee-lucee-data-provider--malxe` must stay disabled (or be deleted) in GCP.
 
 ## Filters
 
@@ -27,20 +27,6 @@ devops/.CFconfig-update.json5
 ```
 
 - Console: [edit trigger b40e43f4](https://console.cloud.google.com/cloud-build/triggers;region=global/edit/b40e43f4-fd52-45bf-800e-31657819f623?project=fine-way-396107)
-
-### forgebox
-
-- Trigger id: `c89b26c9-dd0e-4f75-bc0d-16832989a3ed`
-- Trigger name: `rmgpgab-forgebox-europe-west1-lucee-lucee-data-provider--malxe`
-- Cloud Run service: `forgebox`
-- Build inputs: `apps/maven-bridge/Dockerfile` (context is `apps/maven-bridge/`). No shared `devops/` files.
-- Included files:
-
-```
-apps/maven-bridge/**
-```
-
-- Console: [edit trigger c89b26c9](https://console.cloud.google.com/cloud-build/triggers;region=global/edit/c89b26c9-dd0e-4f75-bc0d-16832989a3ed?project=fine-way-396107)
 
 ### skill
 
@@ -91,10 +77,6 @@ gcloud builds triggers update github b40e43f4-fd52-45bf-800e-31657819f623 \
   --project=fine-way-396107 --region=global \
   --included-files='apps/updateserver-maven/**,apps/updateserver/Dockerfile,devops/.CFconfig-update.json5'
 
-gcloud builds triggers update github c89b26c9-dd0e-4f75-bc0d-16832989a3ed \
-  --project=fine-way-396107 --region=global \
-  --included-files='apps/maven-bridge/**'
-
 gcloud builds triggers update github 8ca7872c-c0b7-4d26-b726-58faf73a42b8 \
   --project=fine-way-396107 --region=global \
   --included-files='apps/skill/**'
@@ -109,7 +91,6 @@ Confirm with:
 ```
 for id in \
   b40e43f4-fd52-45bf-800e-31657819f623 \
-  c89b26c9-dd0e-4f75-bc0d-16832989a3ed \
   8ca7872c-c0b7-4d26-b726-58faf73a42b8 \
   f1427889-2f3b-4bf4-a448-7b3f02a41fbd
 do
@@ -124,13 +105,11 @@ If `--region=global` is rejected, open the trigger in the console (links above) 
 
 ## Apply in the console
 
-For each of the three triggers that still need a filter (`forgebox`, `skill`, `lucee-data-provider`):
+For each of the three triggers (`lucee-update`, `skill`, `lucee-data-provider`):
 
 1. Open the "edit trigger" link in the section above.
-2. Under **Included files filter (glob)**, add the glob (or globs) listed for that trigger, one per line.
+2. Under **Included files filter (glob)**, confirm the glob (or globs) listed for that trigger, one per line.
 3. Do not change the branch pattern, configuration type, or substitution variables.
 4. Save.
 
 Leave the `lucee-update` filter as it is.
-
-Apply the filters before merging a docs-only change such as this one. Otherwise the merge itself will rebuild and deploy `forgebox`, `skill` and `lucee-data-provider` again.

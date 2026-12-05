@@ -24,7 +24,6 @@ fi
 # trigger-id|comma-separated globs
 TRIGGERS=(
   "b40e43f4-fd52-45bf-800e-31657819f623|apps/updateserver-maven/**,apps/updateserver/Dockerfile,devops/.CFconfig-update.json5"
-  "c89b26c9-dd0e-4f75-bc0d-16832989a3ed|apps/maven-bridge/**"
   "8ca7872c-c0b7-4d26-b726-58faf73a42b8|apps/skill/**"
   "f1427889-2f3b-4bf4-a448-7b3f02a41fbd|apps/download8/**"
 )

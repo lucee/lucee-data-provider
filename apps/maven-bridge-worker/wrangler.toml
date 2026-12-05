@@ -1,4 +1,4 @@
-# Lucee Maven bridge on Cloudflare Workers (port of apps/maven-bridge).
+# Lucee Maven bridge on Cloudflare Workers (port of the retired CFML maven-bridge).
 # Hostnames: maven.lucee-services.com (production) and mvn.lucee-services.com (test).
 name = "lucee-maven-bridge"
 main = "src/index.ts"

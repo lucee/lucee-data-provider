@@ -1,4 +1,4 @@
-// Helpers that reproduce the CFML built-ins used by apps/maven-bridge, so the
+// Helpers that reproduce the CFML built-ins used by the retired CFML maven-bridge, so the
 // Worker produces byte-identical bodies and URLs.
 
 /** CFML xmlFormat(): escapes & < > " and ' (as &apos;). */

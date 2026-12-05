@@ -1,4 +1,4 @@
-// Lucee Maven bridge as a Cloudflare Worker (port of apps/maven-bridge).
+// Lucee Maven bridge as a Cloudflare Worker (port of the retired CFML maven-bridge).
 import { readConfig, type BridgeConfig } from "./config";
 import type { Env } from "./env";
 import { landingPage } from "./landing";
