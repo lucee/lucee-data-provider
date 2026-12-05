@@ -5,6 +5,7 @@ import { landingPage } from "./landing";
 import { healthResponse, invokePath, normalizeRequestPath, textResponse } from "./proxy";
 import { BridgeRegistry } from "./registry";
 import { ChecksumStore } from "./checksum";
+import { PRERELEASE_CLEANUP_CRON, formatCleanupSummary, runPrereleaseCleanup } from "./prerelease-cleanup";
 import { RuntimeIo, USER_AGENT } from "./store";
 
 const TEXT = "text/plain; charset=utf-8";
@@ -123,7 +124,16 @@ export default {
 		return response;
 	},
 
-	async scheduled(_controller, env, ctx): Promise<void> {
+	async scheduled(controller, env, ctx): Promise<void> {
+		if (controller.cron === PRERELEASE_CLEANUP_CRON) {
+			const summary = await runPrereleaseCleanup(env);
+			console.log("prerelease cleanup", formatCleanupSummary(summary));
+			if (summary.deleted > 0) {
+				const { io } = createBridge(env, (p) => ctx.waitUntil(p));
+				await io.bumpMetadataGeneration();
+			}
+			return;
+		}
 		const { io, registry } = createBridge(env, (p) => ctx.waitUntil(p));
 		const results = await io.syncAll(registry.getSupports());
 		const failed = results.filter((r) => !r.ok);
