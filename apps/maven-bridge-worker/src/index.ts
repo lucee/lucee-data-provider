@@ -89,13 +89,15 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
 			request,
 			waitUntil: (p) => ctx.waitUntil(p),
 			bucket: io.r2,
+			upstream: io.upstream,
 			checksums: new ChecksumStore(
 				env.BRIDGE_CACHE,
 				{
 					maxBytes: config.checksumMaxBytes,
 					inlineMaxBytes: config.checksumInlineMaxBytes,
 					timeoutSeconds: config.timeout,
-					userAgent: USER_AGENT
+					userAgent: USER_AGENT,
+					upstream: io.upstream
 				},
 				() => io.getGeneration(),
 				(p) => ctx.waitUntil(p)

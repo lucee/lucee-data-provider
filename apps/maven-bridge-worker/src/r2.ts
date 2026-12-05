@@ -1,5 +1,6 @@
 // Serving artifacts from the R2 bucket, and optional lazy fill on a miss.
 import { containsNoCase } from "./cfml";
+import { plainUpstream, type UpstreamFetcher } from "./s3-upstream";
 
 const ARTIFACT_TYPES: Record<string, string> = {
 	jar: "application/java-archive",
@@ -113,6 +114,8 @@ export interface FillOptions {
 	/** files up to this size are streamed to the client while they are stored; larger ones are stored first */
 	streamMaxBytes: number;
 	request: Request;
+	/** where source URLs are fetched from (S3 for the CDN origin when configured); default: the URL itself */
+	upstream?: UpstreamFetcher;
 }
 
 /** GET of the source, answer headers within the timeout (the body may take longer). Null when unreachable. */
@@ -120,11 +123,11 @@ async function fetchSource(sourceUrl: string, options: FillOptions): Promise<Res
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(new Error(`Timeout fetching [${sourceUrl}]`)), options.timeoutSeconds * 1000);
 	try {
-		return await fetch(sourceUrl, {
-			redirect: "follow",
+		const { response } = await (options.upstream ?? plainUpstream).fetch(sourceUrl, {
 			headers: { "user-agent": options.userAgent, "accept-encoding": "identity" },
 			signal: controller.signal
 		});
+		return response;
 	} catch (e) {
 		console.warn(`fetching [${sourceUrl}] failed`, e);
 		return null;

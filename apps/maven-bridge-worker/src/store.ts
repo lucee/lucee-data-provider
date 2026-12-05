@@ -33,6 +33,7 @@ import {
 	listDirectoryEntries,
 	listRootsFromConfig
 } from "./r2-metadata";
+import { createUpstreamFetcher, type UpstreamFetcher } from "./s3-upstream";
 import { contentTypeForPath, type BridgeSupport, type SupportIo, type UpstreamContent } from "./support";
 
 /** Cache API origin for generated metadata: a fixed key, not the request host. */
@@ -77,6 +78,8 @@ function cleanRel(relativePath: string): string {
 export class RuntimeIo implements SupportIo {
 	private generation: Promise<string> | undefined;
 	private metadataGeneration: Promise<string> | undefined;
+	/** how the CDN upstream's files are fetched: from the S3 bucket behind it when the S3_UPSTREAM_* secrets are set */
+	readonly upstream: UpstreamFetcher;
 
 	constructor(
 		readonly env: Env,
@@ -85,7 +88,9 @@ export class RuntimeIo implements SupportIo {
 		readonly waitUntil?: (p: Promise<unknown>) => void,
 		/** origin used for Cache API keys; undefined disables the Cache API layer */
 		readonly cacheOrigin?: string
-	) {}
+	) {
+		this.upstream = createUpstreamFetcher(config);
+	}
 
 	get r2(): R2Bucket | undefined {
 		return this.config.r2Mode === "serve" ? this.env.ARTIFACTS : undefined;
@@ -290,9 +295,8 @@ export class RuntimeIo implements SupportIo {
 
 	/** HEAD of `url`: "found" (200), "missing" (404/410, may be remembered) or "unknown" (anything else, never remembered) */
 	private async headStatus(url: string, support?: BridgeSupport): Promise<"found" | "missing" | "unknown"> {
-		const res = await fetch(url, {
+		const { response: res } = await this.upstream.fetch(url, {
 			method: "HEAD",
-			redirect: "follow",
 			headers: { "user-agent": USER_AGENT },
 			signal: AbortSignal.timeout((support?.timeout ?? this.config.timeout) * 1000)
 		});

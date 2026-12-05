@@ -196,14 +196,43 @@ curl -H "X-Flush-Token: $FLUSH_TOKEN" "https://mvn.lucee-services.com/org/lucee/
 | `R2_FILL_STREAM_MAX_MB` | `32` | fill-on-miss files up to this size are streamed while stored; larger ones are stored first (`0` = always store first). Answers without a usable length (e.g. compressed) are only stored up to this size |
 | `R2_PREFIX` | empty | key prefix in the bucket |
 | `R2_SNAPSHOT_PREFIX` | `snapshots/` | key prefix (after `R2_PREFIX`) of the SNAPSHOT files the worker stores; never empty |
+| `S3_UPSTREAM_BUCKET` | `lucee-downloads` | S3 bucket behind the CDN origin; see [S3 upstream](#s3-upstream) |
+| `S3_UPSTREAM_REGION` | `us-east-1` | AWS region of that bucket |
+| `S3_UPSTREAM_URL` | `https://cdn.lucee.org/` | CDN origin the bucket is served at; only URLs below it are read from S3 (optional, not set in `wrangler.toml`) |
 | `R2_SNAPSHOT_RETENTION_DAYS` | `90` | stored SNAPSHOT files are deleted by an R2 lifecycle rule this many days after they were stored (`0` = never); applied by `scripts/provision.mjs` on deploy |
 
 Secrets: `FLUSH_TOKEN` (`wrangler secret put FLUSH_TOKEN`; CI sets it from the
-`MAVEN_BRIDGE_FLUSH_TOKEN` secret when that exists).
+`MAVEN_BRIDGE_FLUSH_TOKEN` secret when that exists), and `S3_UPSTREAM_ACCESS_KEY_ID` /
+`S3_UPSTREAM_SECRET_ACCESS_KEY` (set in the Cloudflare dashboard, see [S3 upstream](#s3-upstream)).
 
 Bindings: KV `BRIDGE_CACHE` (namespace `lucee-maven-bridge-cache`), R2 `ARTIFACTS`
 (bucket `lucee-artifacts`, read in serve mode, written with fill on miss). Queue consumer
 `lucee-artifacts-object-created` (see below). Custom domains: `maven.lucee-services.com`, `mvn.lucee-services.com`.
+
+### S3 upstream
+
+Everything the worker fetches from the CDN upstream (`https://cdn.lucee.org/`) can be read straight
+from the S3 bucket behind it with AWS Signature Version 4 requests, without going through CloudFront:
+the existence checks (`HEAD`), the R2 fill on a miss (`GET`) and the downloads for computed checksums.
+It is used when both secrets `S3_UPSTREAM_ACCESS_KEY_ID` and `S3_UPSTREAM_SECRET_ACCESS_KEY` are set
+(an IAM user that may `s3:GetObject`, and `s3:ListBucket` so that a missing key answers 404 instead of 403).
+Without them everything works as before, through the CDN URL.
+
+- **Keys:** the S3 key is the path of the CDN URL: `org/lucee/<artifact>/<version>/<file>` and the flat
+  legacy names at the bucket root (`lucee-light-6.2.0.321.jar`, `6.2.0.321.lco`). `R2_SNAPSHOT_PREFIX`
+  only exists in R2: SNAPSHOT files are read from S3 under their plain key and stored in R2 below `snapshots/`.
+  Only URLs below `S3_UPSTREAM_URL` are mapped; GitHub Release assets and directory listings are fetched as before.
+- **Answers:** `200`/`206` and `404` of S3 are used; the answer is rebuilt from `content-type`, `content-length`,
+  `content-encoding`, `etag`, `last-modified`, `accept-ranges` and `content-range`, so no `x-amz-*` header and no
+  S3 error XML ever reaches a client or R2. A `404` is remembered like any other upstream 404
+  (`NEGATIVE_CACHE_TTL_MINUTES`).
+- **Fallback:** any other S3 answer (`403`, `5xx`, a redirect, a network error) is logged and the request is
+  repeated against the CDN URL, so wrong credentials or an S3 outage do not take the bridge down.
+- **Logs** (Workers Logs, one line per fetched miss; neither key nor secret is ever logged):
+  `maven-bridge upstream=s3 GET [<key>] HTTP 200` (served from S3),
+  `maven-bridge upstream=cdn GET [<key>] (S3 not configured)` (secrets missing),
+  `maven-bridge upstream=cdn GET [<key>] (S3 fallback)` plus a warning `upstream=s3 <METHOD> [<key>] HTTP 403, falling back to the CDN`.
+- **Cost of signing:** one SHA-256 and one HMAC per request; the derived signing key is cached per day.
 
 ### Generated metadata
 

@@ -74,6 +74,16 @@ export interface Env {
 	 * which sets the bucket's lifecycle rule. Default 90, 0 = keep forever.
 	 */
 	R2_SNAPSHOT_RETENTION_DAYS?: string;
+	/** Secret: access key id of the IAM user that reads the S3 bucket behind the CDN (see README, "S3 upstream"). */
+	S3_UPSTREAM_ACCESS_KEY_ID?: string;
+	/** Secret: secret access key of that IAM user. Without both secrets misses are fetched from the CDN URL. */
+	S3_UPSTREAM_SECRET_ACCESS_KEY?: string;
+	/** S3 bucket behind the CDN origin. Default "lucee-downloads". */
+	S3_UPSTREAM_BUCKET?: string;
+	/** AWS region of that bucket. Default "us-east-1". */
+	S3_UPSTREAM_REGION?: string;
+	/** CDN origin the bucket is served at; its URLs are mapped to S3 keys. Default "https://cdn.lucee.org/". */
+	S3_UPSTREAM_URL?: string;
 	/** Secret: required for ?flush=true. When unset, flushing is disabled. */
 	FLUSH_TOKEN?: string;
 }
