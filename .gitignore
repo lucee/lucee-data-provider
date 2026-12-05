@@ -29,7 +29,5 @@ update/missing-bundles.txt
 /tests/artifacts
 /apps/download8/cache/*
 !/apps/download8/cache/.gitkeep
-/apps/skill/downloads/*
-!/apps/skill/downloads/.gitkeep
 /apps/updateserver-maven/services/legacy/meta/
 /apps/updateserver/services/legacy/build/servers/

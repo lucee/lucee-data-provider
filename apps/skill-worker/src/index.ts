@@ -1,4 +1,4 @@
-// Lucee skill site (port of apps/skill): mirrors the skill router and the topic files listed in
+// Lucee skill site (port of the retired CFML skill app): mirrors the skill router and the topic files listed in
 // skills.json from docs.lucee.org into KV and serves them with a landing page and a health check.
 import { readConfig, type Config, type SkillDef } from "./config";
 import type { Env } from "./env";

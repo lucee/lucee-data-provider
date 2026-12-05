@@ -1,4 +1,4 @@
-# Lucee skill site on Cloudflare Workers (port of apps/skill).
+# Lucee skill site on Cloudflare Workers (port of the retired CFML skill app).
 # Hostnames: skill.lucee-services.com (production) and skl.lucee-services.com (test).
 name = "lucee-skill"
 main = "src/index.ts"
