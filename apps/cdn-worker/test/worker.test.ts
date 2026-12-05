@@ -178,10 +178,11 @@ describe("R2 miss", () => {
 		const stored = await bindings().ARTIFACTS.get("org/lucee/lucee/6.2.2.91/lucee-6.2.2.91-light.jar");
 		expect(await stored?.text()).toBe("light from s3");
 		expect(await bindings().ARTIFACTS.head("lucee-light-6.2.2.91.jar")).toBeNull();
-		// signed request, and the hop header on it
+		// signed request to S3 (the hop header is only sent to the HTTP upstream, not to S3)
 		const s3 = requests.find((r) => r.url.startsWith(S3))!;
 		expect(s3.headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 /);
-		expect(s3.headers.get("x-lucee-cdn-hop")).toBe("1");
+		expect(s3.headers.has("x-lucee-cdn-hop")).toBe(false);
+		expect(s3.headers.get("accept-encoding")).toBe("identity");
 	});
 
 	it("stores SNAPSHOT files below the SNAPSHOT prefix, like the bridge", async () => {
@@ -247,7 +248,9 @@ describe("R2 miss", () => {
 		const res = await call("/lucee-zero-6.2.2.91.jar", { method: "HEAD" }, S3_ON);
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-length")).toBe("4");
-		expect(calls).toEqual([`HEAD ${S3}lucee-zero-6.2.2.91.jar`]);
+		expect(await res.text()).toBe("");
+		expect(calls).toEqual([`GET ${S3}lucee-zero-6.2.2.91.jar`]);
+		expect(requests[0].headers.get("range")).toBe("bytes=0-0");
 		expect(await bindings().ARTIFACTS.head("org/lucee/lucee/6.2.2.91/lucee-zero-6.2.2.91.jar")).toBeNull();
 	});
 });

@@ -213,7 +213,10 @@ Bindings: KV `BRIDGE_CACHE` (namespace `lucee-maven-bridge-cache`), R2 `ARTIFACT
 
 Everything the worker fetches from the CDN upstream (`https://cdn-s3.lucee.org/`) can be read straight
 from the S3 bucket behind it with AWS Signature Version 4 requests, without going through CloudFront:
-the existence checks (`HEAD`), the R2 fill on a miss (`GET`) and the downloads for computed checksums.
+existence and metadata checks, the R2 fill on a miss (`GET`) and the downloads for computed checksums.
+Existence checks and client `HEAD` requests are a signed `GET` with `Range: bytes=0-0` (the size comes
+from `Content-Range`, the body is discarded); a client `HEAD` still answers `200`/`404` with no body.
+A full `GET` stays a `GET`. `Range` and other forwarded request headers are included in the signature.
 It is used when both secrets `S3_UPSTREAM_ACCESS_KEY_ID` and `S3_UPSTREAM_SECRET_ACCESS_KEY` are set
 (an IAM user that may `s3:GetObject`, and `s3:ListBucket` so that a missing key answers 404 instead of 403).
 Without them everything works as before, through the CDN URL.
@@ -222,21 +225,20 @@ Without them everything works as before, through the CDN URL.
   legacy names at the bucket root (`lucee-light-6.2.0.321.jar`, `6.2.0.321.lco`). `R2_SNAPSHOT_PREFIX`
   only exists in R2: SNAPSHOT files are read from S3 under their plain key and stored in R2 below `snapshots/`.
   Only URLs below `S3_UPSTREAM_URL` are mapped; GitHub Release assets and directory listings are fetched as before.
-- **Answers:** `200`/`206` and `404` of S3 are used; the answer is rebuilt from `content-type`, `content-length`,
-  `content-encoding`, `etag`, `last-modified`, `accept-ranges` and `content-range`, so no `x-amz-*` header and no
-  S3 error XML ever reaches a client or R2. A `404` is remembered like any other upstream 404
-  (`NEGATIVE_CACHE_TTL_MINUTES`).
-- **Fallback:** any other S3 answer (`403`, `5xx`, a redirect, a network error) is logged and the request is
-  repeated against the CDN URL, so wrong credentials or an S3 outage do not take the bridge down.
+- **Answers:** `200`/`206`/`304`/`404`/`416` of S3 are used; the answer is rebuilt from `content-type`,
+  `content-length`, `content-encoding`, `etag`, `last-modified`, `accept-ranges` and `content-range`, so no
+  `x-amz-*` header and no S3 error XML ever reaches a client or R2. A `404` is remembered like any other
+  upstream 404 (`NEGATIVE_CACHE_TTL_MINUTES`). A `403 AccessDenied` (a missing key when the IAM user has no
+  `s3:ListBucket`) is treated as a 404 and is not retried against the CDN.
+- **Fallback:** any other S3 answer (`403 SignatureDoesNotMatch`, other `403`s, `5xx`, a redirect, a network
+  error) is logged and the request is repeated against the CDN URL, so a signing problem or an S3 outage
+  does not take the bridge down.
 - **Logs** (Workers Logs, one line per fetched miss; neither key nor secret is ever logged):
   `maven-bridge upstream=s3 GET [<key>] HTTP 200` (served from S3),
   `maven-bridge upstream=cdn GET [<key>] (S3 not configured)` (secrets missing),
-  `maven-bridge upstream=cdn GET [<key>] (S3 fallback)` plus a warning `upstream=s3 <METHOD> [<key>] HTTP 403, falling back to the CDN`.
-  A failed GET also logs S3's error code, e.g. `HTTP 403 [SignatureDoesNotMatch (...)]`. A HEAD has no body, so after a
-  403 on a HEAD the worker repeats it once as a signed GET of the first byte and logs what S3 says, e.g.
-  `HTTP 403 [diagnostic GET bytes=0-0: HTTP 403 AccessDenied (Access Denied)], falling back to the CDN` (permissions) or
-  `[diagnostic GET bytes=0-0: HTTP 404]` (only the HEAD is refused). At most once a minute per isolate; only the error
-  code and message are logged, never the credentials.
+  `maven-bridge upstream=cdn GET [<key>] (S3 fallback)` plus a warning `upstream=s3 <METHOD> [<key>] HTTP 403 [SignatureDoesNotMatch (...)], falling back to the CDN`.
+  A `403 AccessDenied` logs `HTTP 403 [AccessDenied (...)], treated as missing`. Only the error code and
+  message are logged, never the credentials.
 - **Cost of signing:** one SHA-256 and one HMAC per request; the derived signing key is cached per day.
 
 ### Generated metadata

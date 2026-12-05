@@ -1,13 +1,19 @@
 // Reads artifacts straight from the S3 bucket behind the HTTP origin (AWS Signature Version 4),
 // instead of going through the origin host. Used for everything the worker fetches from the CDN
-// upstream: existence checks (HEAD), the R2 fill on a miss (GET) and checksum downloads (GET).
+// upstream: existence and metadata checks, the R2 fill on a miss (GET) and checksum downloads (GET).
 //
 // - Needs the secrets S3_UPSTREAM_ACCESS_KEY_ID and S3_UPSTREAM_SECRET_ACCESS_KEY. Without
 //   them every request goes to the CDN URL as before.
 // - An S3 key is the path of the CDN URL (org/lucee/..., or a flat name such as 6.2.0.321.lco):
 //   the bucket is served at the root of the HTTP origin. R2_SNAPSHOT_PREFIX only exists in R2.
+// - Existence and client HEAD requests are a signed GET with Range: bytes=0-0 (not a HEAD):
+//   size comes from Content-Range, and the body is discarded. Client HEAD still answers 200/404
+//   with no body. A full GET (R2 fill, checksum, pass-through) stays a GET, with a client Range
+//   signed and forwarded when present.
 // - Answers are rebuilt from a short list of headers: no x-amz-* headers and no S3 error XML
-//   ever leave this module. 404 stays 404; any other S3 failure falls back to the CDN URL.
+//   ever leave this module. 404 stays 404. A 403 AccessDenied (a missing key when the IAM user
+//   has no s3:ListBucket) is treated as 404. Any other S3 failure, including SignatureDoesNotMatch,
+//   falls back to the CDN URL.
 import type { BridgeConfig } from "./config";
 
 export const DEFAULT_S3_UPSTREAM_URL = "https://cdn-s3.lucee.org/";
@@ -59,6 +65,9 @@ export interface S3UpstreamSettings {
 
 const EMPTY_PAYLOAD_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const encoder = new TextEncoder();
+
+/** headers forwarded to S3 (and signed) when the caller set them */
+const FORWARD_TO_S3 = ["range", "if-none-match", "if-modified-since", "if-match", "if-unmodified-since", "content-type", "content-md5"];
 
 function toHex(buffer: ArrayBuffer): string {
 	let out = "";
@@ -206,6 +215,93 @@ function sanitized(res: Response): Response {
 	return new Response(res.body, { status: res.status, headers });
 }
 
+function headerOf(headers: Record<string, string> | undefined, name: string): string | undefined {
+	if (!headers) return undefined;
+	const lower = name.toLowerCase();
+	for (const [k, v] of Object.entries(headers)) {
+		if (k.toLowerCase() === lower) return v;
+	}
+	return undefined;
+}
+
+/** total object size from a Content-Range ("bytes 0-0/12345", or "bytes *" + "/0" for an empty object) */
+export function sizeOfContentRange(header: string | null): number | undefined {
+	if (!header) return undefined;
+	const m = /^bytes (?:\d+-\d+|\*)\/(\d+|\*)$/i.exec(header.trim());
+	if (!m || m[1] === "*") return undefined;
+	return Number(m[1]);
+}
+
+/** one HTTP byte range against an object of `size`; undefined when the header is not a usable single range */
+function satisfiedRange(range: string, size: number): { start: number; end: number } | "unsatisfiable" | undefined {
+	const value = range.trim();
+	const suffix = /^bytes=-(\d+)$/i.exec(value);
+	if (suffix) {
+		const n = Number(suffix[1]);
+		if (n === 0 || size === 0) return "unsatisfiable";
+		const length = Math.min(n, size);
+		return { start: size - length, end: size - 1 };
+	}
+	const m = /^bytes=(\d+)-(\d+)?$/i.exec(value);
+	if (!m) return undefined;
+	const start = Number(m[1]);
+	const end = m[2] !== undefined ? Number(m[2]) : size - 1;
+	if (size === 0 || start >= size || end < start) return "unsatisfiable";
+	return { start, end: Math.min(end, size - 1) };
+}
+
+function missing(): Response {
+	return new Response(null, { status: 404 });
+}
+
+/**
+ * Client HEAD answer from a probe GET (Range: bytes=0-0). The 1-byte body is discarded.
+ * Size comes from Content-Range (or Content-Length on a 200). A 416 for an empty object is an
+ * empty object. A client Range is applied to that size; it is not sent to S3.
+ */
+async function headFromProbe(res: Response, clientRange?: string): Promise<Response> {
+	const headers = new Headers();
+	for (const name of ["content-type", "etag", "last-modified", "accept-ranges", "content-encoding"]) {
+		const value = res.headers.get(name);
+		if (value !== null) headers.set(name, value);
+	}
+	if (!headers.has("accept-ranges")) headers.set("accept-ranges", "bytes");
+
+	if (res.status === 404) {
+		await res.body?.cancel();
+		return new Response(null, { status: 404, headers });
+	}
+	if (res.status === 304) {
+		await res.body?.cancel();
+		return new Response(null, { status: 304, headers });
+	}
+
+	const fromRange = sizeOfContentRange(res.headers.get("content-range"));
+	const fromLength = res.status === 200 || res.status === 416 ? Number(res.headers.get("content-length") ?? NaN) : NaN;
+	const total = fromRange ?? (Number.isFinite(fromLength) ? fromLength : undefined);
+	await res.body?.cancel();
+
+	if (total === undefined || total < 0) {
+		const length = res.headers.get("content-length");
+		if (res.status === 200 && length !== null) headers.set("content-length", length);
+		return new Response(null, { status: 200, headers });
+	}
+
+	if (clientRange) {
+		const span = satisfiedRange(clientRange, total);
+		if (span === undefined || span === "unsatisfiable") {
+			headers.set("content-range", `bytes */${total}`);
+			return new Response(null, { status: 416, headers });
+		}
+		headers.set("content-range", `bytes ${span.start}-${span.end}/${total}`);
+		headers.set("content-length", String(span.end - span.start + 1));
+		return new Response(null, { status: 206, headers });
+	}
+
+	headers.set("content-length", String(total));
+	return new Response(null, { status: 200, headers });
+}
+
 export const plainUpstream: UpstreamFetcher = {
 	async fetch(url, init = {}) {
 		const response = await fetch(url, { redirect: "follow", ...init });
@@ -214,15 +310,6 @@ export const plainUpstream: UpstreamFetcher = {
 };
 
 let loggedMissingCredentials = false;
-
-/** a failed S3 answer is at most diagnosed this often per isolate (milliseconds): the diagnosis is an extra request */
-const DIAGNOSIS_INTERVAL_MS = 60_000;
-let lastDiagnosis = 0;
-
-/** forgets when the last diagnosis ran (tests) */
-export function resetS3Diagnosis(): void {
-	lastDiagnosis = 0;
-}
 
 /** "Code (Message)" of an S3 error answer, e.g. "AccessDenied (Access Denied)"; only these two fields, nothing else of the XML */
 async function s3ErrorOf(res: Response): Promise<string> {
@@ -236,6 +323,10 @@ async function s3ErrorOf(res: Response): Promise<string> {
 	}
 }
 
+function isAccessDenied(error: string): boolean {
+	return error === "AccessDenied" || error.startsWith("AccessDenied ");
+}
+
 export class S3Upstream implements UpstreamFetcher {
 	constructor(private readonly settings: S3UpstreamSettings) {}
 
@@ -245,10 +336,30 @@ export class S3Upstream implements UpstreamFetcher {
 	}
 
 	private async fromS3(key: string, host: string, init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response> {
-		const method = (init.method ?? "GET").toUpperCase();
+		const requested = (init.method ?? "GET").toUpperCase();
+		const probe = requested === "HEAD";
+		const method = "GET";
 		const path = s3PathOfKey(key);
 		const amzDate = amzDateOf(new Date());
-		// GET and HEAD have no body; the extra request headers (e.g. user-agent) are sent but not signed
+		const signedHeaders: Record<string, string> = {
+			host,
+			"x-amz-content-sha256": EMPTY_PAYLOAD_SHA256,
+			"x-amz-date": amzDate,
+			// so S3 does not gzip a 1-byte range or an error body (that would hide the real length)
+			"accept-encoding": "identity"
+		};
+		if (probe) {
+			signedHeaders.range = "bytes=0-0";
+			for (const name of ["if-none-match", "if-modified-since", "if-match", "if-unmodified-since"]) {
+				const value = headerOf(init.headers, name);
+				if (value !== undefined) signedHeaders[name] = value;
+			}
+		} else {
+			for (const name of FORWARD_TO_S3) {
+				const value = headerOf(init.headers, name);
+				if (value !== undefined) signedHeaders[name] = value;
+			}
+		}
 		const signed = await signV4({
 			accessKeyId: this.settings.accessKeyId,
 			secretAccessKey: this.settings.secretAccessKey,
@@ -256,44 +367,19 @@ export class S3Upstream implements UpstreamFetcher {
 			service: "s3",
 			method,
 			path,
-			headers: { host, "x-amz-content-sha256": EMPTY_PAYLOAD_SHA256, "x-amz-date": amzDate },
+			headers: signedHeaders,
 			payloadHash: EMPTY_PAYLOAD_SHA256,
 			amzDate
 		});
+		const requestHeaders: Record<string, string> = { ...signedHeaders, authorization: signed.authorization };
+		delete requestHeaders.host;
 		return fetch(`https://${host}${path}`, {
 			method,
 			// a redirect (e.g. a wrong region) would drop the signature: treated as a failure below
 			redirect: "manual",
-			headers: {
-				...init.headers,
-				"x-amz-content-sha256": EMPTY_PAYLOAD_SHA256,
-				"x-amz-date": amzDate,
-				authorization: signed.authorization
-			},
+			headers: requestHeaders,
 			signal: init.signal
 		});
-	}
-
-	/**
-	 * A HEAD answer has no body, so a 403 does not say why. Repeats the request once as a GET of the first byte
-	 * and returns what that says, for the log: " [diagnostic GET bytes=0-0: HTTP 404]" means the signature and
-	 * the permissions are fine and only the HEAD was refused, " [diagnostic GET bytes=0-0: HTTP 403 AccessDenied (...)]" means the
-	 * permissions (or an explicit deny) are what refuses. At most once a minute per isolate.
-	 */
-	private async diagnoseHead403(key: string, host: string, init: { headers?: Record<string, string>; signal?: AbortSignal }): Promise<string> {
-		const now = Date.now();
-		if (now - lastDiagnosis < DIAGNOSIS_INTERVAL_MS) return "";
-		lastDiagnosis = now;
-		try {
-			const res = await this.fromS3(key, host, { method: "GET", headers: { ...init.headers, range: "bytes=0-0" }, signal: init.signal });
-			if (res.status === 200 || res.status === 206 || res.status === 404) {
-				await res.body?.cancel();
-				return ` [diagnostic GET bytes=0-0: HTTP ${res.status}]`;
-			}
-			return ` [diagnostic GET bytes=0-0: HTTP ${res.status} ${await s3ErrorOf(res)}]`;
-		} catch {
-			return " [diagnostic GET bytes=0-0 failed]";
-		}
 	}
 
 	async fetch(url: string, init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<UpstreamResult> {
@@ -319,17 +405,23 @@ export class S3Upstream implements UpstreamFetcher {
 		let reason: string;
 		try {
 			const res = await this.fromS3(key, host, init);
-			if (res.status === 200 || res.status === 206 || res.status === 404) {
+			if (res.status === 200 || res.status === 206 || res.status === 304 || res.status === 404 || res.status === 416) {
 				if (download) console.log(`maven-bridge upstream=s3 GET [${key}] HTTP ${res.status}`);
-				return { response: sanitized(res), via: "s3" };
+				const response = method === "HEAD" ? await headFromProbe(res, headerOf(init.headers, "range")) : sanitized(res);
+				return { response, via: "s3" };
 			}
-			// not the object, not a clean "missing": credentials, policy, region or an S3 outage; the answer is never used,
-			// only its error code goes to the log
-			reason = `HTTP ${res.status}`;
-			if (method === "GET") reason += ` [${await s3ErrorOf(res)}]`;
-			else {
-				await res.body?.cancel();
-				if (res.status === 403) reason += await this.diagnoseHead403(key, host, init);
+			if (res.status === 403) {
+				const error = await s3ErrorOf(res);
+				if (isAccessDenied(error)) {
+					console.warn(`maven-bridge upstream=s3 ${method} [${key}] HTTP 403 [${error}], treated as missing`);
+					return { response: missing(), via: "s3" };
+				}
+				reason = `HTTP 403 [${error}]`;
+			} else {
+				// not the object, not a clean "missing": credentials, policy, region or an S3 outage; the answer is never used,
+				// only its error code goes to the log
+				reason = `HTTP ${res.status}`;
+				reason += ` [${await s3ErrorOf(res)}]`;
 			}
 		} catch (e) {
 			if (init.signal?.aborted) throw e;
