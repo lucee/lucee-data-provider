@@ -197,7 +197,7 @@ curl -H "X-Flush-Token: $FLUSH_TOKEN" "https://mvn.lucee-services.com/org/lucee/
 | `R2_PREFIX` | empty | key prefix in the bucket |
 | `R2_SNAPSHOT_PREFIX` | `snapshots/` | key prefix (after `R2_PREFIX`) of the SNAPSHOT files the worker stores; never empty |
 | `S3_UPSTREAM_BUCKET` | `lucee-downloads` | S3 bucket behind the CDN origin; see [S3 upstream](#s3-upstream) |
-| `S3_UPSTREAM_REGION` | `us-east-1` | AWS region of that bucket |
+| `S3_UPSTREAM_REGION` | `eu-west-1` | AWS region of that bucket |
 | `S3_UPSTREAM_URL` | `https://cdn.lucee.org/` | CDN origin the bucket is served at; only URLs below it are read from S3 (optional, not set in `wrangler.toml`) |
 | `R2_SNAPSHOT_RETENTION_DAYS` | `90` | stored SNAPSHOT files are deleted by an R2 lifecycle rule this many days after they were stored (`0` = never); applied by `scripts/provision.mjs` on deploy |
 

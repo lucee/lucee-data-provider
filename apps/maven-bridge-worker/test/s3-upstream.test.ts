@@ -5,7 +5,7 @@ import { S3Upstream, amzDateOf, s3HostOf, s3KeyOfUrl, s3PathOfKey, signV4 } from
 import { CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState } from "./helpers";
 
 const bindings = env as unknown as Env;
-const S3_HOST = "https://lucee-downloads.s3.us-east-1.amazonaws.com/";
+const S3_HOST = "https://lucee-downloads.s3.eu-west-1.amazonaws.com/";
 // made-up credentials of the tests; not real
 const SECRETS = { S3_UPSTREAM_ACCESS_KEY_ID: "AKIATESTTESTTESTTEST", S3_UPSTREAM_SECRET_ACCESS_KEY: "test-secret-access-key-not-real" } as const;
 const FILL = { R2_MODE: "serve", R2_FILL_ON_MISS: "true" } as const;
@@ -163,9 +163,30 @@ describe("S3 key mapping", () => {
 	});
 
 	it("builds the virtual-hosted host of the bucket and refuses names it cannot use that way", () => {
+		expect(s3HostOf("lucee-downloads", "eu-west-1")).toBe("lucee-downloads.s3.eu-west-1.amazonaws.com");
 		expect(s3HostOf("lucee-downloads", "us-east-1")).toBe("lucee-downloads.s3.us-east-1.amazonaws.com");
 		expect(s3HostOf("my.bucket", "us-east-1")).toBeUndefined();
 		expect(s3HostOf("lucee-downloads", "us-east-1/../x")).toBeUndefined();
+	});
+});
+
+describe("S3 region", () => {
+	it("defaults to eu-west-1, the region of lucee-downloads, and builds the host from the configured region", async () => {
+		const lex = "org/lucee/redis-extension/2.0.0.1/redis-extension-2.0.0.1.lex";
+		mockFetch(baseRoutes());
+		// no S3_UPSTREAM_REGION override: the default region is used (wrangler.toml vars are not part of the test bindings)
+		const res = await call("/" + lex, {}, { ...FILL_S3, S3_UPSTREAM_REGION: "" });
+		expect(res.status).toBe(404);
+		expect(calls.some((c) => c.includes("lucee-downloads.s3.eu-west-1.amazonaws.com"))).toBe(true);
+		expect(calls.some((c) => c.includes("s3.us-east-1.amazonaws.com"))).toBe(false);
+	});
+
+	it("uses another region when it is configured", async () => {
+		const lex = "org/lucee/redis-extension/2.0.0.1/redis-extension-2.0.0.1.lex";
+		mockFetch({ ...baseRoutes(), ["https://lucee-downloads.s3.us-east-1.amazonaws.com/" + lex]: (req) => (req.method === "HEAD" ? new Response(null, { status: 200 }) : s3Object("lexbody")) });
+		const res = await call("/" + lex, {}, { ...FILL_S3, S3_UPSTREAM_REGION: "us-east-1" });
+		expect(res.status).toBe(200);
+		expect(calls).toContain("GET https://lucee-downloads.s3.us-east-1.amazonaws.com/" + lex);
 	});
 });
 
@@ -191,7 +212,7 @@ describe("R2 miss read from S3", () => {
 
 		for (const req of requests) {
 			const auth = req.headers.get("authorization")!;
-			expect(auth).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIATESTTESTTESTTEST\/\d{8}\/us-east-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/);
+			expect(auth).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIATESTTESTTESTTEST\/\d{8}\/eu-west-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/);
 			expect(req.headers.get("x-amz-date")).toMatch(/^\d{8}T\d{6}Z$/);
 			expect(req.headers.get("x-amz-content-sha256")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 		}
@@ -367,7 +388,7 @@ describe("S3 failures fall back to the CDN", () => {
 	});
 
 	it("does not fall back to the CDN when the request itself timed out", async () => {
-		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "us-east-1", ...{ accessKeyId: "AKIATEST", secretAccessKey: "secret" } });
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", ...{ accessKeyId: "AKIATEST", secretAccessKey: "secret" } });
 		const controller = new AbortController();
 		vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
 			controller.abort(new Error("timeout"));
