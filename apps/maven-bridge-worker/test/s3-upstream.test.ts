@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { S3Upstream, amzDateOf, s3HostOf, s3KeyOfUrl, s3PathOfKey, signV4 } from "../src/s3-upstream";
+import { S3Upstream, amzDateOf, resetS3Diagnosis, s3HostOf, s3KeyOfUrl, s3PathOfKey, signV4 } from "../src/s3-upstream";
 import { CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState } from "./helpers";
 
 const bindings = env as unknown as Env;
@@ -38,6 +38,7 @@ function s3Object(body: string, extra: Record<string, string> = {}): Response {
 
 beforeEach(async () => {
 	await resetState();
+	resetS3Diagnosis();
 });
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -404,5 +405,118 @@ describe("S3 failures fall back to the CDN", () => {
 		expect(res.status).toBe(200);
 		expect(calls.some((c) => c.includes("amazonaws.com"))).toBe(false);
 		expect(error).toHaveBeenCalled();
+	});
+});
+
+describe("HEAD requests to S3", () => {
+	const lex = "org/lucee/redis-extension/2.0.0.1/redis-extension-2.0.0.1.lex";
+	const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+	/** the signature a request with `method` has to carry, recomputed from the request the worker sent */
+	async function expectedSignature(req: Request, method: string, key: string): Promise<string> {
+		const url = new URL(req.url);
+		const amzDate = req.headers.get("x-amz-date")!;
+		const signed = await signV4({
+			accessKeyId: SECRETS.S3_UPSTREAM_ACCESS_KEY_ID,
+			secretAccessKey: SECRETS.S3_UPSTREAM_SECRET_ACCESS_KEY,
+			region: "eu-west-1",
+			service: "s3",
+			method,
+			path: s3PathOfKey(key),
+			headers: { host: url.host, "x-amz-content-sha256": emptyHash, "x-amz-date": amzDate },
+			payloadHash: emptyHash,
+			amzDate
+		});
+		return signed.signature;
+	}
+
+	it("signs a HEAD as HEAD, not as GET", async () => {
+		const seen: Request[] = [];
+		mockFetch({
+			...baseRoutes(),
+			[S3_HOST + lex]: (req) => {
+				seen.push(req);
+				return req.method === "HEAD" ? new Response(null, { status: 200, headers: { "content-length": "7" } }) : s3Object("lexbody");
+			}
+		});
+		const res = await call("/" + lex, {}, FILL_S3);
+		expect(res.status).toBe(200);
+		const head = seen.find((r) => r.method === "HEAD")!;
+		const get = seen.find((r) => r.method === "GET")!;
+		expect(head).toBeDefined();
+		const signatureOf = (r: Request) => /Signature=([0-9a-f]{64})$/.exec(r.headers.get("authorization")!)![1];
+		expect(signatureOf(head)).toBe(await expectedSignature(head, "HEAD", lex));
+		expect(signatureOf(head)).not.toBe(await expectedSignature(head, "GET", lex));
+		expect(signatureOf(get)).toBe(await expectedSignature(get, "GET", lex));
+		// nothing but the three signed headers is signed: no Range or other header on a HEAD
+		expect(head.headers.get("authorization")).toContain("SignedHeaders=host;x-amz-content-sha256;x-amz-date,");
+		expect(head.headers.has("range")).toBe(false);
+	});
+
+	it("a HEAD that finds the object is answered by S3 without any request to the CDN", async () => {
+		mockFetch({ ...baseRoutes(), [S3_HOST + lex]: (req) => (req.method === "HEAD" ? new Response(null, { status: 200, headers: { "content-length": "7" } }) : s3Object("lexbody")) });
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", accessKeyId: "AKIATEST", secretAccessKey: "secret" });
+		const { response, via } = await upstream.fetch(CDN + lex, { method: "HEAD" });
+		expect(via).toBe("s3");
+		expect(response.status).toBe(200);
+		expect(calls).toEqual([`HEAD ${S3_HOST}${lex}`]);
+	});
+
+	it("a 403 on a HEAD is repeated once as a signed GET of the first byte and the S3 error code is logged", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const xml = '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message><RequestId>R1</RequestId><HostId>H1</HostId></Error>';
+		const seen: Request[] = [];
+		mockFetch({
+			...baseRoutes(),
+			[S3_HOST + lex]: (req) => {
+				seen.push(req);
+				return req.method === "HEAD" ? new Response(null, { status: 403 }) : new Response(xml, { status: 403 });
+			}
+		});
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", ...{ accessKeyId: SECRETS.S3_UPSTREAM_ACCESS_KEY_ID, secretAccessKey: SECRETS.S3_UPSTREAM_SECRET_ACCESS_KEY } });
+		const { via } = await upstream.fetch(CDN + lex, { method: "HEAD" });
+		expect(via).toBe("cdn");
+		const get = seen.find((r) => r.method === "GET")!;
+		expect(get.headers.get("range")).toBe("bytes=0-0");
+		expect(get.headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 /);
+		const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes("falling back to the CDN"))!;
+		expect(line).toContain(`upstream=s3 HEAD [${lex}] HTTP 403`);
+		expect(line).toContain("HTTP 403 [diagnostic GET bytes=0-0: HTTP 403 AccessDenied (Access Denied)], falling back to the CDN");
+		// only the code and the message: not the request or host id, never the credentials
+		expect(line).not.toContain("R1");
+		expect(line).not.toContain("H1");
+		expect(line).not.toContain(SECRETS.S3_UPSTREAM_ACCESS_KEY_ID);
+		expect(line).not.toContain(SECRETS.S3_UPSTREAM_SECRET_ACCESS_KEY);
+	});
+
+	it("says so when only the HEAD is refused: the diagnostic GET finds a clean 404", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch({
+			...baseRoutes(),
+			[S3_HOST + lex]: (req) => (req.method === "HEAD" ? new Response(null, { status: 403 }) : new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 }))
+		});
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", accessKeyId: "AKIATEST", secretAccessKey: "secret" });
+		await upstream.fetch(CDN + lex, { method: "HEAD" });
+		expect(warn.mock.calls.map((c) => String(c[0])).some((m) => m.includes("HTTP 403 [diagnostic GET bytes=0-0: HTTP 404], falling back to the CDN"))).toBe(true);
+	});
+
+	it("diagnoses at most once a minute", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch({ ...baseRoutes(), [S3_HOST + lex]: () => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }) });
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", accessKeyId: "AKIATEST", secretAccessKey: "secret" });
+		await upstream.fetch(CDN + lex, { method: "HEAD" });
+		await upstream.fetch(CDN + lex, { method: "HEAD" });
+		await upstream.fetch(CDN + lex, { method: "HEAD" });
+		expect(calls.filter((c) => c === `GET ${S3_HOST}${lex}`).length).toBe(1);
+	});
+
+	it("logs the S3 error code of a failed GET too", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mockFetch({ ...baseRoutes(), [S3_HOST + lex]: () => new Response("<Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match</Message><AWSAccessKeyId>AKIATEST</AWSAccessKeyId></Error>", { status: 403 }) });
+		const upstream = new S3Upstream({ baseUrl: CDN, bucket: "lucee-downloads", region: "eu-west-1", accessKeyId: "AKIATEST", secretAccessKey: "secret" });
+		await upstream.fetch(CDN + lex);
+		const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes("falling back to the CDN"))!;
+		expect(line).toContain("HTTP 403 [SignatureDoesNotMatch (The request signature we calculated does not match)]");
+		expect(line).not.toContain("AWSAccessKeyId");
 	});
 });
