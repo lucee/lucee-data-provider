@@ -38,7 +38,7 @@ binding = "ARTIFACTS"
 bucket_name = "lucee-artifacts"
 
 [vars]
-EXTENSION_PROVIDERS = "https://www.forgebox.io|io.forgebox,https://extension.lucee.org|org.lucee|https://cdn.lucee.org/"
+EXTENSION_PROVIDERS = "https://www.forgebox.io|io.forgebox,https://extension.lucee.org|org.lucee|https://cdn-s3.lucee.org/"
 CACHE_TTL_MINUTES = "60"
 # directory listings and maven-metadata.xml are cached per location for this long, so new releases show up quickly; 0 = not cached
 METADATA_CACHE_TTL_MINUTES = "5"
@@ -71,12 +71,13 @@ CHECKSUM_MAX_MB = "128"
 # larger artifacts are hashed in the background (the checksum answers 404 until it is cached), 0 = always
 CHECKSUM_INLINE_MAX_MB = "16"
 # R2 misses (and existence checks, checksum downloads) of the CDN upstream read this S3 bucket directly
-# with signed requests instead of going through cdn.lucee.org, when both secrets are set:
+# with signed requests instead of going through the HTTP origin, when both secrets are set:
 #   wrangler secret put S3_UPSTREAM_ACCESS_KEY_ID
 #   wrangler secret put S3_UPSTREAM_SECRET_ACCESS_KEY
-# Without the secrets the CDN URL is used, as before.
+# Without the secrets the origin URL is used, as before.
 S3_UPSTREAM_BUCKET = "lucee-downloads"
 S3_UPSTREAM_REGION = "eu-west-1"
+S3_UPSTREAM_URL = "https://cdn-s3.lucee.org/"
 # FLUSH_TOKEN is a secret: wrangler secret put FLUSH_TOKEN (flush is disabled without it)
 
 # R2 object-created events (Put, Copy, CompleteMultipartUpload) should be sent to this

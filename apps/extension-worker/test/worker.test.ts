@@ -5,7 +5,7 @@ import { EMPTY_COLUMNS } from "../src/builder";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import type { ExtensionIndex } from "../src/types";
-import { ALPHA, BRAVO, CDN, CHARLIE, DELTA, EXT_CDN, LOGO_BRAVO, MIXED, PNG, REPO1, SNAPSHOTS, metadata, world } from "./fixtures";
+import { ALPHA, BRAVO, CDN, CHARLIE, DELTA, EXT_CDN, LOGO_BRAVO, MIXED, PNG, REPO1, SNAPSHOTS, metadata, world, PUBLIC_CDN} from "./fixtures";
 import { BASE, call, calls, mockFetch, resetState, testEnv } from "./helpers";
 
 const kv = () => (env as unknown as Env).EXT_CACHE!;
@@ -202,7 +202,7 @@ describe("GET /rest/extension/provider/full/{id} and trial/{id}", () => {
 	});
 
 	it("redirects to the Maven layout of the core bucket", async () => {
-		expect(await location(`/full/${CHARLIE}`)).toBe(`${CDN}charlie-extension/1.0.0.0/charlie-extension-1.0.0.0.lex`);
+		expect(await location(`/full/${CHARLIE}`)).toBe(`${PUBLIC_CDN}charlie-extension/1.0.0.0/charlie-extension-1.0.0.0.lex`);
 	});
 
 	it("falls back to the flat files", async () => {
@@ -365,5 +365,5 @@ describe("other requests", () => {
 it("reads the configured repositories", async () => {
 	await info();
 	const hosts = new Set(calls.map((c) => new URL(c.split(" ")[1]).origin + "/"));
-	expect([...hosts].sort()).toEqual(["https://central.sonatype.com/", "https://cdn.lucee.org/", "https://ext.lucee.org/", MIXED, "https://repo1.maven.org/"].sort());
+	expect([...hosts].sort()).toEqual(["https://central.sonatype.com/", "https://cdn-s3.lucee.org/", "https://ext.lucee.org/", MIXED, "https://repo1.maven.org/"].sort());
 });

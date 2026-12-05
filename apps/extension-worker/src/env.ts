@@ -11,7 +11,7 @@ export interface Env {
 
 	/** base url of the flat extension files, the fallback of a download. Default https://ext.lucee.org/ */
 	S3_EXTENSIONS_CDN_URL?: string;
-	/** base url of the core bucket, which holds the Maven layout of the extensions. Default https://cdn.lucee.org/ */
+	/** base url of the core bucket, which holds the Maven layout of the extensions. Default https://cdn-s3.lucee.org/ */
 	S3_CORE_CDN_URL?: string;
 	/** path of the extensions in the Maven layout of the core bucket. Default org/lucee/, empty: no such layout */
 	S3_EXTENSIONS_MAVEN_PATH?: string;

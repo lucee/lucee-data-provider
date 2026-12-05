@@ -82,7 +82,7 @@ export interface Env {
 	S3_UPSTREAM_BUCKET?: string;
 	/** AWS region of that bucket. Default "eu-west-1". */
 	S3_UPSTREAM_REGION?: string;
-	/** CDN origin the bucket is served at; its URLs are mapped to S3 keys. Default "https://cdn.lucee.org/". */
+	/** CDN origin the bucket is served at; its URLs are mapped to S3 keys. Default "https://cdn-s3.lucee.org/". */
 	S3_UPSTREAM_URL?: string;
 	/** Secret: required for ?flush=true. When unset, flushing is disabled. */
 	FLUSH_TOKEN?: string;

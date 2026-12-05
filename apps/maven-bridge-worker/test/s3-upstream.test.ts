@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { S3Upstream, amzDateOf, resetS3Diagnosis, s3HostOf, s3KeyOfUrl, s3PathOfKey, signV4 } from "../src/s3-upstream";
-import { CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState } from "./helpers";
+import { S3Upstream, amzDateOf, resetS3Diagnosis, s3HostOf, s3KeyOfUrl, s3PathOfKey, signV4, toPublicOriginUrl } from "../src/s3-upstream";
+import { CDN, PUBLIC_CDN, GITHUB, GROUP_METADATA, REDIS_METADATA, call, calls, forgeboxRoute, mockFetch, resetState } from "./helpers";
 
 const bindings = env as unknown as Env;
 const S3_HOST = "https://lucee-downloads.s3.eu-west-1.amazonaws.com/";
@@ -209,7 +209,7 @@ describe("R2 miss read from S3", () => {
 		expect(await res.text()).toBe("lexbody");
 		expect(calls).toContain(`HEAD ${S3_HOST}${lex}`);
 		expect(calls).toContain(`GET ${S3_HOST}${lex}`);
-		expect(calls.some((c) => c.includes("cdn.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
+		expect(calls.some((c) => c.includes("cdn-s3.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
 
 		for (const req of requests) {
 			const auth = req.headers.get("authorization")!;
@@ -284,7 +284,7 @@ describe("R2 miss read from S3", () => {
 		expect(text).not.toContain("NoSuchKey");
 		expect(text).not.toContain("<Error>");
 		expect([...res.headers.keys()].filter((n) => n.startsWith("x-amz"))).toEqual([]);
-		expect(calls.some((c) => c.includes("cdn.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
+		expect(calls.some((c) => c.includes("cdn-s3.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
 		expect(await bindings.ARTIFACTS!.head(lex)).toBeNull();
 	});
 
@@ -314,7 +314,7 @@ describe("R2 miss read from S3", () => {
 		expect(res.status).toBe(200);
 		expect(await res.text()).toBe("a9993e364706816aba3e25717850c26c9cd0d89d");
 		expect(calls.filter((c) => c === `GET ${S3_HOST}${lex}`).length).toBe(1);
-		expect(calls.some((c) => c.includes("cdn.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
+		expect(calls.some((c) => c.includes("cdn-s3.lucee.org/org/lucee/redis-extension/2.0.0.1/"))).toBe(false);
 	});
 
 	it("leaves URLs outside the CDN origin alone: GitHub Release assets are fetched unsigned", async () => {
@@ -362,7 +362,7 @@ describe("without S3 secrets", () => {
 		mockFetch({ ...baseRoutes(), [CDN + lex]: "lexbody" });
 		const res = await call("/" + lex, {}, { R2_MODE: "serve" });
 		expect(res.status).toBe(302);
-		expect(res.headers.get("location")).toBe(CDN + lex);
+		expect(res.headers.get("location")).toBe(PUBLIC_CDN + lex);
 	});
 });
 
@@ -518,5 +518,17 @@ describe("HEAD requests to S3", () => {
 		const line = warn.mock.calls.map((c) => String(c[0])).find((m) => m.includes("falling back to the CDN"))!;
 		expect(line).toContain("HTTP 403 [SignatureDoesNotMatch (The request signature we calculated does not match)]");
 		expect(line).not.toContain("AWSAccessKeyId");
+	});
+});
+
+describe("toPublicOriginUrl", () => {
+	it("rewrites the origin host to the public host and leaves other URLs alone", () => {
+		expect(toPublicOriginUrl("https://cdn-s3.lucee.org/org/lucee/a.jar")).toBe("https://cdn.lucee.org/org/lucee/a.jar");
+		expect(toPublicOriginUrl("https://cdn-s3.lucee.org/lucee-light-6.2.0.321.jar?x=1")).toBe("https://cdn.lucee.org/lucee-light-6.2.0.321.jar?x=1");
+		expect(toPublicOriginUrl("https://cdn.lucee.org/org/lucee/a.jar")).toBe("https://cdn.lucee.org/org/lucee/a.jar");
+		expect(toPublicOriginUrl("https://github.com/lucee/Lucee/releases/download/7.1.2.195/lucee-7.1.2.195.jar")).toBe(
+			"https://github.com/lucee/Lucee/releases/download/7.1.2.195/lucee-7.1.2.195.jar"
+		);
+		expect(toPublicOriginUrl("not a url")).toBe("not a url");
 	});
 });

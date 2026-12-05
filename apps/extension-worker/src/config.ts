@@ -59,7 +59,7 @@ export function mavenRepos(value: string): string[] {
 
 export function readConfig(env: Env): Config {
 	const extensionsCdnUrl = withTrailingSlash((env.S3_EXTENSIONS_CDN_URL ?? "https://ext.lucee.org/").trim());
-	const coreCdnUrl = withTrailingSlash((env.S3_CORE_CDN_URL ?? "https://cdn.lucee.org/").trim());
+	const coreCdnUrl = withTrailingSlash((env.S3_CORE_CDN_URL ?? "https://cdn-s3.lucee.org/").trim());
 	const mavenPath = (env.S3_EXTENSIONS_MAVEN_PATH ?? "org/lucee/").trim();
 	const reposEnabled = envBoolean(env.EXTENSIONS_MAVEN_REPOS_ENABLED, true);
 
@@ -86,4 +86,21 @@ export function readConfig(env: Env): Config {
 		metadataCacheSeconds: Math.floor(envNumber(env.METADATA_CACHE_SECONDS, 300)),
 		flushToken: (env.FLUSH_TOKEN ?? "").trim()
 	};
+}
+
+const ORIGIN_HOST = "cdn-s3.lucee.org";
+const PUBLIC_ORIGIN_HOST = "cdn.lucee.org";
+
+/** rewrite a URL on the origin host to the public host; other URLs are left as they are */
+export function toPublicOriginUrl(url: string): string {
+	try {
+		const parsed = new URL(url);
+		if (parsed.hostname.toLowerCase() === ORIGIN_HOST) {
+			parsed.hostname = PUBLIC_ORIGIN_HOST;
+			return parsed.href;
+		}
+	} catch {
+		/* not a URL */
+	}
+	return url;
 }

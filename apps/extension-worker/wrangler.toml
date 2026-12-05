@@ -28,7 +28,7 @@ binding = "EXT_CACHE"
 [vars]
 # the same settings as the environment variables of apps/updateserver/Application.cfc
 S3_EXTENSIONS_CDN_URL = "https://ext.lucee.org/"
-S3_CORE_CDN_URL = "https://cdn.lucee.org/"
+S3_CORE_CDN_URL = "https://cdn-s3.lucee.org/"
 S3_EXTENSIONS_MAVEN_PATH = "org/lucee/"
 # empty: <S3_EXTENSIONS_CDN_URL>extensions.json and extensions-maven.json (what the CFML provider maintains)
 EXTENSIONS_META_URL = ""
