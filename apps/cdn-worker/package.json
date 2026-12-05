@@ -1,0 +1,26 @@
+{
+  "name": "lucee-cdn-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lucee download files (bucket layout of cdn.lucee.org) served from Cloudflare R2",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run --outdir dist",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "divergent-keys": "node --experimental-strip-types scripts/divergent-keys.mjs --github",
+    "compare": "node scripts/compare.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.7",
+    "@cloudflare/workers-types": "^5.20261026.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5",
+    "wrangler": "^4.152.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

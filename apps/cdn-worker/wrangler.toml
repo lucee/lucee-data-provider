@@ -1,0 +1,41 @@
+# Lucee download files in the bucket layout of the legacy download host (flat names such as
+# lucee-light-6.2.0.321.jar and the Maven layout below org/), served from R2.
+# Test hostname: cdn-r2.lucee.org. The same worker can later serve cdn.lucee.org (add it to routes and SERVED_HOSTS).
+name = "lucee-cdn"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+routes = [
+  { pattern = "cdn-r2.lucee.org", custom_domain = true },
+]
+
+[observability]
+enabled = true
+
+# The bucket shared with the Maven bridge (maven.lucee-services.com): core files are stored once,
+# under their Maven-layout key; see README "Storage".
+[[r2_buckets]]
+binding = "ARTIFACTS"
+bucket_name = "lucee-artifacts"
+
+[vars]
+# hostnames served by this worker (CDN_UPSTREAM_URL must not be one of them; cdn.lucee.org never is allowed)
+SERVED_HOSTS = "cdn-r2.lucee.org"
+# R2 misses are read from this S3 bucket with signed requests when both secrets are set:
+#   wrangler secret put S3_UPSTREAM_ACCESS_KEY_ID
+#   wrangler secret put S3_UPSTREAM_SECRET_ACCESS_KEY
+S3_UPSTREAM_BUCKET = "lucee-downloads"
+S3_UPSTREAM_REGION = "eu-west-1"
+# HTTP origin with the same bucket behind it, asked when the signed S3 read fails (or has no secrets)
+CDN_UPSTREAM_URL = "https://cdn-s3.lucee.org/"
+R2_FILL_ON_MISS = "true"
+# must match R2_SNAPSHOT_PREFIX of the Maven bridge (the bucket's lifecycle rule expires this prefix)
+R2_SNAPSHOT_PREFIX = "snapshots/"
+R2_FILL_STREAM_MAX_MB = "32"
+TIMEOUT = "300"
+ARTIFACTS_REDIRECT_URL = "https://artifacts.lucee.org/"
+MAVEN_CENTRAL_URL = "https://repo1.maven.org/maven2/"
+GITHUB_RELEASES_URL = "https://github.com/lucee/Lucee/releases/download/"
+NEGATIVE_CACHE_TTL_MINUTES = "5"
+PASSTHROUGH_CACHE_TTL_MINUTES = "5"

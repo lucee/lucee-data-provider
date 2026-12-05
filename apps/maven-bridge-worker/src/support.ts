@@ -8,6 +8,7 @@ import type { RestIndex } from "./rest-index";
 import { sortVersions } from "./rest-index";
 import { renderListingPage } from "./chrome";
 import { childText, select, textOf } from "./xml";
+import { legacyCoreFileName } from "./core-file-names";
 
 export const SNAPSHOT_SUFFIX = "-SNAPSHOT";
 const GITHUB_RELEASES_MIN_VERSION = [7, 1];
@@ -180,13 +181,7 @@ export class BridgeSupport {
 			const base = this.toUpstreamLegacyCorePath(checksum.artifact);
 			return base.length ? `${base}.${parsed.extension!.slice(checksum.artifact.extension!.length + 1)}` : "";
 		}
-		const version = parsed.version!;
-		const ext = parsed.extension!;
-		const classifier = parsed.classifier ?? "";
-		if (equalsNoCase(ext, "lco") && !classifier.length) return `${version}.lco`;
-		if (startsWithNoCase(classifier, "forgebox")) return `${classifier}-${version}.${ext}`;
-		if (classifier.length) return `lucee-${classifier}-${version}.${ext}`;
-		return `lucee-${version}.${ext}`;
+		return legacyCoreFileName(parsed.version!, parsed.classifier ?? "", parsed.extension!);
 	}
 
 	/** true for an org.lucee:lucee core build file */
