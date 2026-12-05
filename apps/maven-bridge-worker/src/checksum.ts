@@ -3,6 +3,7 @@
 // Large artifacts are hashed in the background (ctx.waitUntil) so the request answers right away;
 // that work still counts toward the invocation's CPU and memory limits.
 import type { ParsedPath } from "./support";
+import { plainUpstream, type UpstreamFetcher } from "./s3-upstream";
 
 const ALGORITHMS = { md5: "MD5", sha1: "SHA-1", sha256: "SHA-256", sha512: "SHA-512" } as const;
 export type ChecksumType = keyof typeof ALGORITHMS;
@@ -140,6 +141,8 @@ export interface ChecksumOptions {
 	/** seconds for the whole download of the artifact */
 	timeoutSeconds: number;
 	userAgent: string;
+	/** where URLs are downloaded from (S3 for the CDN origin when configured); default: the URL itself */
+	upstream?: UpstreamFetcher;
 }
 
 /** seconds a computed checksum stays cached in KV (every artifact file is immutable: its name never gets other content) */
@@ -268,8 +271,7 @@ export class ChecksumStore {
 	}
 
 	private async download(url: string): Promise<Response | null> {
-		const res = await fetch(url, {
-			redirect: "follow",
+		const { response: res } = await (this.options.upstream ?? plainUpstream).fetch(url, {
 			headers: { "user-agent": this.options.userAgent, "accept-encoding": "identity" },
 			signal: AbortSignal.timeout(this.options.timeoutSeconds * 1000)
 		});

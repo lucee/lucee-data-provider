@@ -7,6 +7,7 @@ import { fetchAndFill, fillOnly, isImmutableArtifact, isStorableFile, serveFromR
 import type { BridgeRegistry } from "./registry";
 import { USER_AGENT } from "./store";
 import { renderListingPage } from "./chrome";
+import type { UpstreamFetcher } from "./s3-upstream";
 import type { BridgeSupport, ParsedPath, ParsedType } from "./support";
 
 const TEXT = "text/plain; charset=utf-8";
@@ -49,6 +50,8 @@ export interface ProxyContext {
 	bucket?: R2Bucket;
 	/** computes checksums the upstream does not have; undefined = never compute */
 	checksums?: ChecksumStore;
+	/** how the CDN upstream's files are fetched (S3 when configured); undefined = the URLs themselves */
+	upstream?: UpstreamFetcher;
 }
 
 export async function invokePath(ctx: ProxyContext, cleanPath: string): Promise<Response> {
@@ -140,7 +143,8 @@ function fillOptions(ctx: ProxyContext, support: BridgeSupport): FillOptions {
 		timeoutSeconds: support.timeout,
 		userAgent: USER_AGENT,
 		streamMaxBytes: ctx.config.r2FillStreamMaxBytes,
-		request: ctx.request
+		request: ctx.request,
+		upstream: ctx.upstream
 	};
 }
 

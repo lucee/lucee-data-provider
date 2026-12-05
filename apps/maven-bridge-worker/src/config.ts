@@ -1,6 +1,7 @@
 import { DEFAULT_CHECKSUM_INLINE_MAX_MB, DEFAULT_CHECKSUM_MAX_MB } from "./checksum";
 import type { Env } from "./env";
 import { normalizeSnapshotPrefix } from "../scripts/lifecycle.mjs";
+import { DEFAULT_S3_UPSTREAM_BUCKET, DEFAULT_S3_UPSTREAM_REGION, DEFAULT_S3_UPSTREAM_URL, type S3UpstreamSettings } from "./s3-upstream";
 
 export interface ProviderEntry {
 	provider: string;
@@ -36,6 +37,8 @@ export interface BridgeConfig {
 	/** bytes; larger checksums are computed in the background (404 until cached) */
 	checksumInlineMaxBytes: number;
 	flushToken: string;
+	/** where the CDN upstream is read from: the S3 bucket behind it when the secrets are set (holds secrets: never log or serialize) */
+	s3Upstream: S3UpstreamSettings;
 }
 
 export const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/lucee/Lucee/releases/download/";
@@ -207,6 +210,13 @@ export function readConfig(env: Env, hostname?: string): BridgeConfig {
 		r2FillStreamMaxBytes: Math.floor(streamMaxMb * 1024 * 1024),
 		checksumMaxBytes: Math.floor(checksumMaxMb * 1024 * 1024),
 		checksumInlineMaxBytes: Math.floor(checksumInlineMaxMb * 1024 * 1024),
-		flushToken: String(env.FLUSH_TOKEN ?? "")
+		flushToken: String(env.FLUSH_TOKEN ?? ""),
+		s3Upstream: {
+			baseUrl: String(env.S3_UPSTREAM_URL ?? "").trim() || DEFAULT_S3_UPSTREAM_URL,
+			bucket: String(env.S3_UPSTREAM_BUCKET ?? "").trim() || DEFAULT_S3_UPSTREAM_BUCKET,
+			region: String(env.S3_UPSTREAM_REGION ?? "").trim() || DEFAULT_S3_UPSTREAM_REGION,
+			accessKeyId: String(env.S3_UPSTREAM_ACCESS_KEY_ID ?? "").trim(),
+			secretAccessKey: String(env.S3_UPSTREAM_SECRET_ACCESS_KEY ?? "").trim()
+		}
 	};
 }
