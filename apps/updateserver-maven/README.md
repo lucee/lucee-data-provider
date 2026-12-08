@@ -204,7 +204,8 @@ ARTIFACT_NOT_FOUND
    `Bundle-Version` is uploaded to the bundle cache under that name (the
    requested one first, `ifGenerationMatch=0`: an object that is there is never
    overwritten), and the download is answered from the cache (step 2).
-4. Otherwise `404` (remembered for 10 minutes per instance).
+4. Otherwise `404`, remembered per instance for `BUNDLE_NOT_FOUND_CACHE_SECONDS`
+   (default 60 seconds), so a jar published right after a miss is found soon after.
 
 Costs and load:
 
@@ -500,6 +501,7 @@ Run defaults):
 | `BUNDLE_LEX_FALLBACK` | `true`. Look for a bundle that is on no Maven repository inside the extension `.lex` files |
 | `BUNDLE_LEX_MAX_MB` | `100`. Largest `.lex` that is downloaded for it |
 | `BUNDLE_LEX_TIMEOUT` | `60`. Download timeout of a `.lex` in seconds |
+| `BUNDLE_NOT_FOUND_CACHE_SECONDS` | `60`. How long a bundle download that was not found is remembered per instance (no new lookup until then). `0`: not remembered |
 
 Jira changelogs are read from the public Jira Cloud API and cached under
 `CACHE_DIR/jira/` (default `/download/provider/jira/`); no Jira token is required. The live Jira fetch runs in the background after the provider is ready and never blocks startup.

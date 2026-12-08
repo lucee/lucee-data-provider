@@ -404,6 +404,7 @@ component {
 			, lexFallback         = _envBoolean( "BUNDLE_LEX_FALLBACK", true )
 			, lexMaxBytes         = Val( server.system.environment.BUNDLE_LEX_MAX_MB ?: 100 ) * 1048576
 			, lexTimeout          = Val( server.system.environment.BUNDLE_LEX_TIMEOUT ?: 60 )
+			, notFoundSeconds     = Val( server.system.environment.BUNDLE_NOT_FOUND_CACHE_SECONDS ?: 60 )
 		);
 		extMetaReader.setBundleDownloadservice( bundleDownloadService );
 		_stepEnd( "bundle download service", t );
