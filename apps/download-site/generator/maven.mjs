@@ -47,3 +47,21 @@ export function pomInfo(xml) {
 	while ((m = re.exec(p))) props[m[1]] = unxml(m[2].trim());
 	return { name: tag(noDeps, "name"), description: tag(noDeps, "description"), properties: props };
 }
+
+/** metadata <lastUpdated> */
+export function lastUpdated(xml) {
+	return tag(xml ?? "", "lastUpdated");
+}
+
+/**
+ * stamps of the files of a snapshot version metadata, by "<classifier>.<extension>"
+ * (no classifier: ".<extension>"): value "8.0.1.165-20261209.014405-1" -> "20261209.014405-1"
+ */
+export function snapshotStamps(xml, base) {
+	const out = {};
+	for (const f of snapshotFiles(xml).files) {
+		const stamp = f.value.startsWith(base + "-") ? f.value.slice(base.length + 1) : "";
+		if (/^\d{8}\.\d{6}-\d+$/.test(stamp)) out[`${f.classifier}.${f.extension}`] = stamp;
+	}
+	return out;
+}

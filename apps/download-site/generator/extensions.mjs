@@ -1,11 +1,12 @@
 // extensions.json (overview) and extensions/<groupId>/<artifactId>.json (detail) for the groups of
-// EXTENSION_GROUPS, read from maven.lucee-services.com.
+// EXTENSION_GROUPS: releases from maven.lucee-services.com (and Maven Central), snapshots from the
+// Central snapshot repository.
 import { getText, head, pool, isoDate } from "./http.mjs";
-import { groupArtifacts, metadataVersions, pomInfo } from "./maven.mjs";
+import { groupArtifacts, metadataVersions, pomInfo, snapshotStamps, lastUpdated } from "./maven.mjs";
 import { readLex, manifestValue } from "./lex.mjs";
 import {
-	MAVEN_LUCEE, MAVEN_CENTRAL, EXTENSION_GROUPS, versionType, compareBase, compareFull, groupPath,
-	artifactDisplayName, latestDisplayVersion, extensionLexUrl
+	MAVEN_LUCEE, MAVEN_CENTRAL, SONATYPE_SNAPSHOTS, EXTENSION_GROUPS, versionType, baseVersion, compareBase, compareFull, groupPath,
+	artifactDisplayName, latestDisplayVersion, extensionLexUrl, extensionFileUrl
 } from "../public/js/lib.mjs";
 
 export const ARTIFACTS_URL = "https://artifacts.lucee.org/";
@@ -39,13 +40,15 @@ export function resolvePomImage(image, lex) {
 // groups also published to Maven Central (versions there are merged in, links point to Central as today)
 export const CENTRAL_GROUPS = ["org.lucee"];
 
+/** entry of a snapshot on the Central snapshot repository, null when it has no .lex */
+async function snapshotVersion(g, a, v) {
+	const xml = await getText(`${SONATYPE_SNAPSHOTS}${groupPath(g)}/${a}/${v}/maven-metadata.xml`);
+	const stamp = snapshotStamps(xml, baseVersion(v))[".lex"];
+	return stamp ? { v, t: "snapshot", d: isoDate(stamp.slice(0, 8)), m: "sonatype", s: stamp } : null;
+}
+
 async function versionDate(g, a, v, repo) {
 	const dir = `${repo}${groupPath(g)}/${a}/${v}/`;
-	if (versionType(v) === "snapshot") {
-		const xml = await getText(dir + "maven-metadata.xml");
-		const m = /<lastUpdated>(\d{8})/.exec(xml ?? "");
-		if (m) return isoDate(m[1]);
-	}
 	// the pom is small; its Last-Modified is the publish date. Some versions only have the .lex
 	for (const f of [`${a}-${v}.pom`, `${a}-${v}.lex`]) {
 		const r = await head(dir + f);
@@ -60,26 +63,45 @@ async function versionDate(g, a, v, repo) {
  */
 export async function buildExtension(g, a, prev, { concurrency = 8, errors = [], dataBase = "/data/", knownKeys = null } = {}) {
 	const xml = await getText(`${MAVEN_LUCEE}${groupPath(g)}/${a}/maven-metadata.xml`);
+	let snapXml;
+	try { snapXml = await getText(`${SONATYPE_SNAPSHOTS}${groupPath(g)}/${a}/maven-metadata.xml`); }
+	catch (e) { errors.push(`${g}:${a} snapshot metadata: ${e.message}`); }
 	let central = [];
 	if (CENTRAL_GROUPS.includes(g)) {
 		try { central = metadataVersions(await getText(`${MAVEN_CENTRAL}${groupPath(g)}/${a}/maven-metadata.xml`)); }
 		catch (e) { errors.push(`${g}:${a} central metadata: ${e.message}`); central = (prev?.versions ?? []).filter((x) => x.m === "central").map((x) => x.v); }
 	}
-	const onCentral = new Set(central);
-	const versions = sortExtensionVersions([...new Set([...metadataVersions(xml), ...central])]);
+	const isSnap = (v) => versionType(v) === "snapshot";
+	const prevEntries = new Map((prev?.versions ?? []).map((e) => [e.v, e]));
+	// snapshots only from the Central snapshot repository; when it could not be read the previous ones stay
+	const snapshots = snapXml === undefined
+		? [...prevEntries.values()].filter((e) => e.m === "sonatype").map((e) => e.v)
+		: metadataVersions(snapXml).filter(isSnap);
+	const snapUpdated = snapXml === undefined ? (prev?.snapshotsUpdated ?? "") : lastUpdated(snapXml);
+	const snapshotsChanged = snapXml !== undefined && snapUpdated !== (prev?.snapshotsUpdated ?? "");
+	const onCentral = new Set(central.filter((v) => !isSnap(v)));
+	const versions = sortExtensionVersions([...new Set([...metadataVersions(xml).filter((v) => !isSnap(v)), ...onCentral, ...snapshots])]);
 	if (!versions.length) throw new Error(`${g}:${a}: no versions`);
-	const prevDates = new Map((prev?.versions ?? []).map((e) => [e.v, e.d]));
 	// a version seen before keeps its date (also an unknown one), only the newest are asked again
 	const retry = new Set(versions.slice(0, 3));
-	const dated = await pool(versions, concurrency, async (v) => {
-		const e = { v, t: versionType(v), d: prevDates.get(v) || "" };
+	const dated = (await pool(versions, concurrency, async (v) => {
+		const old = prevEntries.get(v);
+		if (isSnap(v)) {
+			// a snapshot can be published again under the same version: read again when the repository changed
+			if (old?.m === "sonatype" && old.s && !snapshotsChanged) return old;
+			try { return await snapshotVersion(g, a, v); }
+			catch (err) { errors.push(`${g}:${a}:${v} snapshot: ${err.message}`); return old?.m === "sonatype" ? old : null; }
+		}
+		const e = { v, t: versionType(v), d: old?.d || "" };
 		if (onCentral.has(v)) e.m = "central";
-		if (!e.d && (!prevDates.has(v) || retry.has(v))) {
+		if (!e.d && (!old || retry.has(v))) {
 			try { e.d = await versionDate(g, a, v, e.m ? MAVEN_CENTRAL : MAVEN_LUCEE); }
 			catch (err) { errors.push(`${g}:${a}:${v} date: ${err.message}`); }
 		}
 		return e;
-	});
+	})).filter(Boolean);
+	if (!dated.length) throw new Error(`${g}:${a}: no versions`);
+	versions.splice(0, versions.length, ...dated.map((e) => e.v));
 	const latest = versions[0];
 	const display = latestDisplayVersion(versions);
 	let logo = null;
@@ -90,9 +112,8 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 		meta = { name: prev.name, description: prev.description, id: prev.id, minCore: prev.minCore, image: prev.image };
 	} else {
 		const latestEntry = dated[0];
-		const repo = latestEntry.m === "central" ? MAVEN_CENTRAL : MAVEN_LUCEE;
 		const lex = extensionLexUrl(g, a, latestEntry);
-		const pom = pomInfo(await getText(`${repo}${groupPath(g)}/${a}/${latest}/${a}-${latest}.pom`).catch(() => null));
+		const pom = pomInfo(await getText(extensionFileUrl(g, a, latestEntry, "pom")).catch(() => null));
 		let mf = {};
 		try {
 			const r = await readLex(lex);
@@ -120,6 +141,7 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 	}
 	const detail = {
 		schema: 1, g, a, ...meta, metaVersion: latest,
+		...(snapUpdated ? { snapshotsUpdated: snapUpdated } : {}),
 		latest: display, latestDate: dated.find((e) => e.v === display)?.d ?? "",
 		versions: dated
 	};

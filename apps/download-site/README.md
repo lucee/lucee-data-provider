@@ -34,7 +34,7 @@ test/                node --test
 
 | file | content |
 |---|---|
-| `core.json` | every core version: `{ v, t, d, g, gt?, m, x, h }` (type, date, files on GitHub, Maven host, files on Maven, files with `.sha256`) |
+| `core.json` | every core version: `{ v, t, d, g, gt?, m, x, s?, h }` (type, date, files on GitHub, Maven host `central`/`lucee`/`sonatype`, files on Maven, snapshot stamp, files with `.sha256`) |
 | `extensions.json` | overview: group, artifact, name, latest version, logo |
 | `extensions/<group>/<artifact>.json` | detail: name, description, id, min core, versions with dates |
 | `logos/<group>-<artifact>.png` | logo read from the `.lex` when there is no hosted copy (max 64 KB) |
@@ -43,14 +43,19 @@ test/                node --test
 | `status.json` | last run: time, counters, errors |
 | `manifest.json` | sha256 of every file, used to upload only what changed |
 
-Sources: `maven.lucee-services.com` and Maven Central metadata for `org.lucee:lucee`, the GitHub
-release files of `lucee/Lucee` (7.1 and later), the group metadata of `org.lucee` and `io.forgebox`
-extensions (with Central versions merged for `org.lucee`), the `.lex` manifest (range read), the
-Jira search API (anonymous) and `lucli.lucee.org`.
+Sources: releases, release candidates and betas of `org.lucee:lucee` from the
+`maven.lucee-services.com` and Maven Central metadata, with the GitHub release files of
+`lucee/Lucee` (7.1 and later). Snapshots (core and extensions) only from the Central snapshot
+repository (`https://central.sonatype.com/repository/maven-snapshots/`); their links are the
+timestamped files, e.g. `lucee-8.0.1.165-20261209.014405-1-light.jar`. Snapshots are removed there
+after about 90 days and drop out of the indexes with the next run. Extensions: the group metadata of
+`org.lucee` and `io.forgebox` (with Central versions merged for `org.lucee`), the `.lex` manifest
+(range read). Changelog: the Jira search API (anonymous). LuCLI: `lucli.lucee.org`.
 
 Runs are incremental: versions whose files were resolved are not probed again (versions with
 missing files are rechecked after 6 hours), extension metadata is only read again when the latest
-version changes.
+version changes. Snapshots are read again whenever the `lastUpdated` of the artifact metadata in the
+snapshot repository changed, because a snapshot version can be published again with a new stamp.
 
 ## Generator
 

@@ -60,8 +60,14 @@ test("coreLinks: GitHub release files win over Maven, Maven host by m", () => {
 		light: "https://repo1.maven.org/maven2/org/lucee/lucee/7.1.2.195/lucee-7.1.2.195-light.jar",
 		lco: "https://github.com/lucee/Lucee/releases/download/7.1.2.195/7.1.2.195.lco"
 	});
-	assert.equal(L.coreLinks({ v: "8.0.1.165-SNAPSHOT", m: "lucee", x: ["zero"] }).zero,
-		"https://maven.lucee-services.com/org/lucee/lucee/8.0.1.165-SNAPSHOT/lucee-8.0.1.165-SNAPSHOT-zero.jar");
+	assert.deepEqual(L.coreLinks({ v: "8.0.1.165-SNAPSHOT", m: "sonatype", s: "20261209.014405-1", x: ["jar", "light", "lco"] }), {
+		jar: "https://central.sonatype.com/repository/maven-snapshots/org/lucee/lucee/8.0.1.165-SNAPSHOT/lucee-8.0.1.165-20261209.014405-1.jar",
+		light: "https://central.sonatype.com/repository/maven-snapshots/org/lucee/lucee/8.0.1.165-SNAPSHOT/lucee-8.0.1.165-20261209.014405-1-light.jar",
+		lco: "https://central.sonatype.com/repository/maven-snapshots/org/lucee/lucee/8.0.1.165-SNAPSHOT/lucee-8.0.1.165-20261209.014405-1.lco"
+	});
+	// files of one snapshot with different stamps
+	assert.equal(L.coreLinks({ v: "8.0.0.0-SNAPSHOT", m: "sonatype", s: { jar: "20261109.191433-31", zero: "20261108.101010-30" }, x: ["jar", "zero"] }).zero,
+		"https://central.sonatype.com/repository/maven-snapshots/org/lucee/lucee/8.0.0.0-SNAPSHOT/lucee-8.0.0.0-20261108.101010-30-zero.jar");
 	assert.equal(L.coreLinks({ v: "7.1.3.1-RC", g: ["express"], gt: "7.1.3.1-RC" }).express,
 		"https://github.com/lucee/Lucee/releases/download/7.1.3.1-RC/lucee-express-7.1.3.1-RC.zip");
 	assert.deepEqual(L.coreChecksums({ v: "7.1.2.195", g: ["jar"], h: ["jar"] }), {
@@ -94,6 +100,11 @@ test("extensions helpers", () => {
 	assert.equal(L.latestDisplayVersion(["2.0.0.1-SNAPSHOT"]), "2.0.0.1-SNAPSHOT");
 	assert.equal(L.extensionLexUrl("org.lucee", "redis-extension", { v: "4.2.0.6", m: "central" }),
 		"https://repo1.maven.org/maven2/org/lucee/redis-extension/4.2.0.6/redis-extension-4.2.0.6.lex");
+	assert.equal(L.extensionLexUrl("org.lucee", "s3-extension", { v: "2.2.0.10-SNAPSHOT", m: "sonatype", s: "20261130.141844-1" }),
+		"https://central.sonatype.com/repository/maven-snapshots/org/lucee/s3-extension/2.2.0.10-SNAPSHOT/s3-extension-2.2.0.10-20261130.141844-1.lex");
+	assert.equal(L.extensionFileUrl("org.lucee", "s3-extension", { v: "2.2.0.10-SNAPSHOT", m: "sonatype", s: "20261130.141844-1" }, "pom"),
+		"https://central.sonatype.com/repository/maven-snapshots/org/lucee/s3-extension/2.2.0.10-SNAPSHOT/s3-extension-2.2.0.10-20261130.141844-1.pom");
+	assert.equal(L.extensionLexUrl("org.lucee", "s3-extension", { v: "2.2.0.10-SNAPSHOT", m: "sonatype" }), "");
 	assert.equal(L.extensionLexUrl("io.forgebox", "x-extension", { v: "1.0" }),
 		"https://maven.lucee-services.com/io/forgebox/x-extension/1.0/x-extension-1.0.lex");
 });

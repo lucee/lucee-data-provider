@@ -11,6 +11,8 @@ export const EXTENSION_GROUPS = ["org.lucee", "io.forgebox"];
 export const GITHUB_RELEASES = "https://github.com/lucee/Lucee/releases/download/";
 export const MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
 export const MAVEN_LUCEE = "https://maven.lucee-services.com/";
+// snapshots (core and extensions) are only published to the Central snapshot repository
+export const SONATYPE_SNAPSHOTS = "https://central.sonatype.com/repository/maven-snapshots/";
 export const LUCLI_URL = "https://lucli.lucee.org/";
 export const LUCLI_SITE = "https://lucli.dev/";
 export const JIRA_BROWSE = "https://luceeserver.atlassian.net/browse/";
@@ -217,6 +219,19 @@ export function mavenCoreUrl(repo, v, type) {
 	return "";
 }
 
+/**
+ * timestamped file of a snapshot on the Central snapshot repository:
+ * <repo>/<group>/<a>/<v>/<a>-<base>-<stamp>[-<classifier>].<ext>, stamp like "20261209.014405-1"
+ */
+export function sonatypeSnapshotUrl(g, a, v, stamp, classifier, ext) {
+	return `${SONATYPE_SNAPSHOTS}${groupPath(g)}/${a}/${v}/${a}-${baseVersion(v)}-${stamp}${classifier ? "-" + classifier : ""}.${ext}`;
+}
+
+/** stamp of one type of a snapshot entry: s is a string (all files) or { type: stamp } */
+export function snapshotStamp(entry, type) {
+	return typeof entry.s === "string" ? entry.s : (entry.s?.[type] ?? "");
+}
+
 /** Docker Hub tag search link of a version */
 export function dockerUrl(v) {
 	return "https://hub.docker.com/r/lucee/lucee/tags?name=" + encodeURIComponent(baseVersion(v));
@@ -225,13 +240,24 @@ export function dockerUrl(v) {
 /**
  * Download links of a core.json entry: { type: url }.
  * Entry: { v, t, d, g: [types on the GitHub release], gt: release tag (default: base version),
- *          m: "central"|"lucee" (Maven repo of x), x: [types on Maven], h: [types with a .sha256 on GitHub] }
+ *          m: "central"|"lucee"|"sonatype" (Maven repo of x), x: [types on Maven],
+ *          s: snapshot stamp(s) when m is "sonatype", h: [types with a .sha256 on GitHub] }
  * A type in both g and x is taken from GitHub (7.1+ rule of the current site).
  */
 export function coreLinks(entry) {
 	const links = {};
-	const repo = entry.m === "central" ? MAVEN_CENTRAL : MAVEN_LUCEE;
-	for (const t of entry.x ?? []) links[t] = mavenCoreUrl(repo, entry.v, t);
+	if (entry.m === "sonatype") {
+		for (const t of entry.x ?? []) {
+			const stamp = snapshotStamp(entry, t);
+			if (!stamp) continue;
+			links[t] = t === "lco"
+				? sonatypeSnapshotUrl("org.lucee", "lucee", entry.v, stamp, "", "lco")
+				: sonatypeSnapshotUrl("org.lucee", "lucee", entry.v, stamp, t === "jar" ? "" : t, "jar");
+		}
+	} else {
+		const repo = entry.m === "central" ? MAVEN_CENTRAL : MAVEN_LUCEE;
+		for (const t of entry.x ?? []) links[t] = mavenCoreUrl(repo, entry.v, t);
+	}
 	const tag = entry.gt || baseVersion(entry.v);
 	for (const t of entry.g ?? []) links[t] = GITHUB_RELEASES + tag + "/" + githubAssetName(entry.v, t);
 	return links;
@@ -266,9 +292,19 @@ export function latestDisplayVersion(versions) {
 	return versions[0] ?? "";
 }
 
-/** .lex URL of an extension version entry { v, m } ("central" = Maven Central, else maven.lucee-services.com) */
+/**
+ * URL of a file of an extension version entry { v, m, s }: "central" = Maven Central,
+ * "sonatype" = timestamped snapshot file (stamp s), else maven.lucee-services.com
+ */
+export function extensionFileUrl(g, a, entry, ext) {
+	if (entry.m === "sonatype") return entry.s ? sonatypeSnapshotUrl(g, a, entry.v, entry.s, "", ext) : "";
+	const repo = entry.m === "central" ? MAVEN_CENTRAL : MAVEN_LUCEE;
+	return `${repo}${groupPath(g)}/${a}/${entry.v}/${a}-${entry.v}.${ext}`;
+}
+
+/** .lex URL of an extension version entry */
 export function extensionLexUrl(g, a, entry) {
-	return lexUrl(entry.m === "central" ? MAVEN_CENTRAL : MAVEN_LUCEE, g, a, entry.v);
+	return extensionFileUrl(g, a, entry, "lex");
 }
 
 export function lexUrl(repo, g, a, v) {
