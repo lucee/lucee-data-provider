@@ -4,8 +4,12 @@
 name = "lucee-download"
 main = "src/worker.mjs"
 compatibility_date = "2026-10-01"
-# no custom domain here: download.lucee.org is added in the dashboard at cutover (see README)
 workers_dev = true
+# custom domains added in the dashboard; listed here so every deploy keeps them
+routes = [
+  { pattern = "download.lucee.org", custom_domain = true },
+  { pattern = "downloads.lucee.org", custom_domain = true },
+]
 
 [assets]
 directory = "./public"
