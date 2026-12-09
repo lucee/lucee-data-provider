@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Downloads</title>
+	<link rel="icon" type="image/png" href="/res/favicon.png">
+	<link rel="stylesheet" href="/res/lucee-header/theme.css?v=2" data-lucee-theme-css>
+	<link rel="stylesheet" href="/res/lucee-header/header.css?v=2" data-lucee-header-css>
+	<script src="/res/lucee-header/header.js?v=2" defer></script>
+	<link rel="stylesheet" href="/res/download.css?v=12">
+	<link rel="stylesheet" href="/res/static.css?v=1">
+	<link rel="modulepreload" href="/js/lib.mjs">
+	<link rel="preload" href="/data/core.json" as="fetch" crossorigin="anonymous">
+	<link rel="preload" href="/data/lucli.json" as="fetch" crossorigin="anonymous">
+	<link rel="preload" href="/data/extensions.json" as="fetch" crossorigin="anonymous">
+</head>
+<body data-page="index">
+<lucee-header home="https://lucee.org/" current="download">
+	<a href="https://lucee.org/" aria-label="Lucee home">Lucee</a><a href="https://download.lucee.org/">Download</a><a href="https://docs.lucee.org/">Docs</a><a href="https://lucee.org/extensions">Extensions</a><a href="https://lucee.org/community">Community</a><a href="https://lucee.org/ai">AI</a><a href="https://lucee.org/support">Support</a>
+</lucee-header>
+
+<div class="container" id="app">
+	<p class="text-muted loading">Loading…</p>
+	<noscript><p>This page needs JavaScript. The files are also listed on <a href="https://github.com/lucee/Lucee/releases">GitHub Releases</a> and <a href="https://repo1.maven.org/maven2/org/lucee/lucee/">Maven Central</a>.</p></noscript>
+</div>
+
+<footer class="site-footer">
+	<span>&copy; Lucee Association Switzerland</span>
+	<span>
+		<a href="https://github.com/lucee" target="_blank">GitHub</a> &middot;
+		<a href="https://dev.lucee.org"    target="_blank">Forum</a> &middot;
+		<a href="https://docs.lucee.org"   target="_blank">Docs</a> &middot;
+		<a href="https://hub.docker.com/r/lucee/lucee" target="_blank">Docker Hub</a>
+	</span>
+</footer>
+<script type="module" src="/js/pages.mjs"></script>
+</body>
+</html>

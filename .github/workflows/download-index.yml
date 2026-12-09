@@ -1,0 +1,80 @@
+name: Download index
+
+# Generates the JSON indexes of download.lucee.org (core versions, extensions, LuCLI, changelog)
+# and uploads the files that changed to the R2 bucket read by the download site worker.
+# See apps/download-site/README.md.
+#
+# Triggers:
+# - repository_dispatch "download-index": sent by the release/publish workflows of lucee/Lucee,
+#   the extensions and LuCLI after something was published
+# - hourly schedule: safety net for anything that was published without a dispatch
+# - manual run; dry_run (default) only generates and reports, nothing is uploaded
+
+on:
+  repository_dispatch:
+    types: [download-index]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: generate and report only, upload nothing"
+        required: false
+        type: boolean
+        default: true
+      parts:
+        description: "Parts to generate (comma separated: core,extensions,lucli,changelog)"
+        required: false
+        type: string
+        default: "core,extensions,lucli,changelog"
+
+# runs are queued, never run in parallel (each run builds on the files of the previous one)
+concurrency:
+  group: download-index
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/download-site
+    env:
+      # manual runs follow the input, dispatch and schedule runs upload
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test test/*.test.mjs
+      - name: Reason
+        env:
+          REASON: ${{ github.event.client_payload.reason }}
+        run: echo "event=${{ github.event_name }} reason=${REASON:-none} dry_run=$DRY_RUN"
+      - name: Generate and upload
+        run: node generator/generate.mjs
+        env:
+          PARTS: ${{ inputs.parts || 'core,extensions,lucli,changelog' }}
+          # a dry run reads the previous files from the public site, a real run from the bucket
+          SOURCE: ${{ env.DRY_RUN == 'false' && 'r2' || 'https://download.lucee.org/data/' }}
+          TARGET: r2
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          DOWNLOAD_R2_BUCKET: ${{ vars.DOWNLOAD_R2_BUCKET }}
+          # only given to real runs
+          DOWNLOAD_R2_ACCESS_KEY_ID: ${{ env.DRY_RUN == 'false' && secrets.DOWNLOAD_R2_ACCESS_KEY_ID || '' }}
+          DOWNLOAD_R2_SECRET_ACCESS_KEY: ${{ env.DRY_RUN == 'false' && secrets.DOWNLOAD_R2_SECRET_ACCESS_KEY || '' }}
+      - name: Keep the generated files of a dry run
+        if: env.DRY_RUN != 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: download-index
+          path: apps/download-site/out/
+          retention-days: 7

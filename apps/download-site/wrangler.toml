@@ -1,0 +1,22 @@
+# download.lucee.org on Cloudflare Workers: static pages (public/) + a small script (src/worker.mjs)
+# for the .cfm URLs and /data/*. The data files are written to the R2 bucket by the index job
+# (.github/workflows/download-index.yml); a data update needs no deploy.
+name = "lucee-download"
+main = "src/worker.mjs"
+compatibility_date = "2026-10-01"
+# no custom domain here: download.lucee.org is added in the dashboard at cutover (see README)
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# /versions serves versions.html; unknown paths fall through to the script (404 there)
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
+[[r2_buckets]]
+binding = "DATA"
+bucket_name = "lucee-download-data"
+
+[observability]
+enabled = true

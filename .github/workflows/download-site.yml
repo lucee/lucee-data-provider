@@ -1,0 +1,69 @@
+name: Download site
+
+# Tests and deploys the download.lucee.org worker (apps/download-site): static pages and scripts,
+# /download.cfm redirects and /data/* from the R2 bucket. The data itself comes from download-index.yml.
+
+on:
+  pull_request:
+    paths:
+      - "apps/download-site/**"
+      - ".github/workflows/download-site.yml"
+      - ".github/workflows/download-index.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/download-site/**"
+      - ".github/workflows/download-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/download-site
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/download-site/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build (dry run)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: test
+    # deploys only from main (push or manual run), never from pull requests
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: download-site-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/download-site/package-lock.json
+      - run: npm ci
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/download-site
+          command: deploy
