@@ -70,8 +70,14 @@ export async function downloadTarget(env, params) {
 	let v = version;
 	if (!v && ext) v = latestDisplayVersion(ext.versions.map((e) => e.v));
 	if (!v) return { status: 404, body: "No version available." };
-	const entry = ext?.versions?.find((e) => e.v === v) ?? { v };
-	return { url: extensionLexUrl(groupId, artifactId, entry) };
+	let entry = ext?.versions?.find((e) => e.v === v);
+	// an unlisted release keeps the maven.lucee-services.com link; an unlisted snapshot has no stable URL
+	if (!entry) {
+		if (versionType(v) === "snapshot") return { status: 404, body: "Download URL not available." };
+		entry = { v };
+	}
+	const url = extensionLexUrl(groupId, artifactId, entry);
+	return url ? { url } : { status: 404, body: "Download URL not available." };
 }
 
 export default {

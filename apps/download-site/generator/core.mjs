@@ -1,8 +1,8 @@
 // core.json: every Lucee core version with the files that exist for it.
 import { getText, head, pool, isoDate } from "./http.mjs";
-import { metadataVersions, snapshotFiles } from "./maven.mjs";
+import { metadataVersions, snapshotStamps, lastUpdated } from "./maven.mjs";
 import {
-	MAVEN_CENTRAL, MAVEN_LUCEE, GITHUB_RELEASES, versionType, baseVersion, compareFull,
+	MAVEN_CENTRAL, MAVEN_LUCEE, SONATYPE_SNAPSHOTS, GITHUB_RELEASES, versionType, baseVersion, compareFull,
 	isGithubCoreVersion, githubAssetName, mavenCoreUrl
 } from "../public/js/lib.mjs";
 
@@ -25,16 +25,23 @@ export function isSettled(entry, now = Date.now()) {
 	return now - Date.parse(entry.checked || 0) < RECHECK_HOURS * 3600_000;
 }
 
+const SNAPSHOT_FILES = { jar: ".jar", light: "light.jar", zero: "zero.jar", lco: ".lco" };
+
+/** files of a snapshot on the Central snapshot repository (timestamped names) */
+export function snapshotEntry(v, xml) {
+	const stamps = snapshotStamps(xml, baseVersion(v));
+	const x = [], s = {};
+	for (const [t, key] of Object.entries(SNAPSHOT_FILES)) if (stamps[key]) { x.push(t); s[t] = stamps[key]; }
+	const distinct = [...new Set(Object.values(s))];
+	const newest = Object.values(s).sort().pop() ?? "";
+	const e = { v, t: "snapshot", d: newest ? isoDate(newest.slice(0, 8)) : "", m: "sonatype", x, s: distinct.length === 1 ? distinct[0] : s };
+	if (!x.length) { e.pending = true; delete e.s; }
+	if (!e.d) delete e.d;
+	return e;
+}
+
 async function resolveSnapshot(v) {
-	const xml = await getText(`${MAVEN_LUCEE}org/lucee/lucee/${v}/maven-metadata.xml`);
-	const { files, lastUpdated } = snapshotFiles(xml);
-	const x = [];
-	for (const f of files) {
-		const t = f.extension === "lco" ? "lco" : f.extension === "jar" ? (f.classifier || "jar") : "";
-		if (MAVEN_TYPES.includes(t) && !x.includes(t)) x.push(t);
-	}
-	x.sort((a, b) => MAVEN_TYPES.indexOf(a) - MAVEN_TYPES.indexOf(b));
-	return { v, t: "snapshot", d: isoDate(lastUpdated), m: "lucee", x, pending: x.length === 0 };
+	return snapshotEntry(v, await getText(`${SONATYPE_SNAPSHOTS}org/lucee/lucee/${v}/maven-metadata.xml`));
 }
 
 async function resolveMaven(v, onCentral) {
@@ -102,35 +109,47 @@ async function resolveRelease(v, onCentral) {
  */
 export async function buildCore(prev, { concurrency = 12, log = () => {}, now = new Date() } = {}) {
 	const errors = [];
-	const [luceeXml, centralXml] = await Promise.all([
+	const [luceeXml, centralXml, snapXml] = await Promise.all([
 		getText(`${MAVEN_LUCEE}org/lucee/lucee/maven-metadata.xml`).catch((e) => { errors.push("lucee metadata: " + e.message); return null; }),
-		getText(`${MAVEN_CENTRAL}org/lucee/lucee/maven-metadata.xml`).catch((e) => { errors.push("central metadata: " + e.message); return null; })
+		getText(`${MAVEN_CENTRAL}org/lucee/lucee/maven-metadata.xml`).catch((e) => { errors.push("central metadata: " + e.message); return null; }),
+		getText(`${SONATYPE_SNAPSHOTS}org/lucee/lucee/maven-metadata.xml`).catch((e) => { errors.push("snapshot metadata: " + e.message); return null; })
 	]);
-	const lucee = metadataVersions(luceeXml), central = metadataVersions(centralXml);
+	// releases, RCs and betas from maven.lucee-services.com and Central; snapshots only from the Central snapshot repository
+	const notSnapshot = (v) => versionType(v) !== "snapshot";
+	const lucee = metadataVersions(luceeXml).filter(notSnapshot), central = metadataVersions(centralXml).filter(notSnapshot);
+	const snapshots = metadataVersions(snapXml).filter((v) => versionType(v) === "snapshot");
 	if (!lucee.length && !central.length) throw new Error("no core version list: " + errors.join("; "));
 	const centralSet = new Set(central);
 	const prevMap = new Map((prev?.versions ?? []).map((e) => [e.v, e]));
+	let versions = mergeVersions(mergeVersions(lucee, central), snapshots);
 	// a source that failed this time must not drop versions: keep the previous ones
-	let versions = mergeVersions(lucee, central);
-	if (errors.length && prev) versions = mergeVersions(versions, [...prevMap.keys()]);
+	if (errors.length && prev) {
+		const keep = [...prevMap.values()].filter((e) => snapXml ? e.t !== "snapshot" : (e.t !== "snapshot" || e.m === "sonatype")).map((e) => e.v);
+		versions = mergeVersions(versions, keep);
+	}
+	// a snapshot can be published again under the same version (new stamp): when the repository
+	// changed since the last run every snapshot is read again, else the previous entries are kept
+	const snapUpdated = lastUpdated(snapXml) || prev?.snapshotsUpdated || "";
+	const snapshotsChanged = !!snapXml && snapUpdated !== prev?.snapshotsUpdated;
 
 	let resolved = 0;
 	const out = await pool(versions, concurrency, async (v) => {
 		const old = prevMap.get(v);
-		if (isSettled(old, now.getTime())) return old;
+		const snap = versionType(v) === "snapshot";
+		const reuse = snap ? old?.m === "sonatype" && !snapshotsChanged && isSettled(old, now.getTime()) : isSettled(old, now.getTime());
+		if (reuse) return old;
 		try {
-			const e = versionType(v) === "snapshot" ? await resolveSnapshot(v) : await resolveRelease(v, centralSet.has(v));
+			const e = snap ? await resolveSnapshot(v) : await resolveRelease(v, centralSet.has(v));
 			resolved++;
 			if (e.pending) e.checked = now.toISOString(); else delete e.pending;
 			return e;
 		} catch (err) {
 			errors.push(`${v}: ${err.message}`);
-			return old ?? null;
+			return old?.m === "lucee" && snap ? null : (old ?? null);
 		}
 	});
-	log(`core: ${versions.length} versions, ${resolved} resolved this run`);
-	return {
-		data: { schema: 1, versions: out.filter(Boolean) },
-		errors
-	};
+	log(`core: ${versions.length} versions (${snapshots.length} snapshots), ${resolved} resolved this run`);
+	const data = { schema: 1, versions: out.filter(Boolean) };
+	if (snapUpdated) data.snapshotsUpdated = snapUpdated;
+	return { data, errors };
 }
