@@ -70,6 +70,18 @@ node generator/generate.mjs
 
 A first run without previous files takes about 6 minutes; incremental runs about a minute.
 
+### Cleanup
+
+After writing, the index deletes files it wrote in an earlier run but does not produce any more, for
+example the detail file and logo of an extension that has no versions left. Only keys of the index
+are considered (`core.json`, `extensions.json`, `extensions/`, `logos/`, `lucli.json`,
+`changelog/`); a logo still referenced by an extension stays. The files to delete are found by
+listing the bucket (when the previous files are read from R2) and from `manifest.json`.
+
+- In a dry run nothing is deleted; the log and the step summary list what would be deleted.
+- The cleanup of a part is skipped when that part was not generated in this run or failed, so a
+  broken fetch does not remove data. `status.json` records the deleted files and skipped parts.
+
 ## Local preview
 
 ```

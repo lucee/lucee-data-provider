@@ -222,8 +222,9 @@ export function r2Config(env) {
 
 const uriEncode = (v) => encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-export function signedRequest(cfg, method, key, { body, headers = {} } = {}, date = new Date()) {
+export function signedRequest(cfg, method, key, { body, headers = {}, query } = {}, date = new Date()) {
 	const path = `/${cfg.bucket}/${key.split("/").map(uriEncode).join("/")}`;
+	const queryString = query ? Object.keys(query).map(uriEncode).sort().map((k) => `${k}=${uriEncode(query[k])}`).join("&") : "";
 	const host = new URL(cfg.endpoint).host;
 	const amz = date.toISOString().replace(/[:-]|\.\d{3}/g, "");
 	const day = amz.slice(0, 8);
@@ -231,7 +232,7 @@ export function signedRequest(cfg, method, key, { body, headers = {} } = {}, dat
 	const h = { host, "x-amz-date": amz, "x-amz-content-sha256": bodyHash };
 	for (const [k, v] of Object.entries(headers)) h[k.toLowerCase()] = String(v);
 	const names = Object.keys(h).sort();
-	const canonical = [method, path, "", names.map((n) => `${n}:${h[n].trim()}\n`).join(""), names.join(";"), bodyHash].join("\n");
+	const canonical = [method, path, queryString, names.map((n) => `${n}:${h[n].trim()}\n`).join(""), names.join(";"), bodyHash].join("\n");
 	const scope = `${day}/auto/s3/aws4_request`;
 	const toSign = ["AWS4-HMAC-SHA256", amz, scope, digest("sha256", canonical)].join("\n");
 	let k = createHmac("sha256", `AWS4${cfg.secretAccessKey}`).update(day).digest();
@@ -239,7 +240,7 @@ export function signedRequest(cfg, method, key, { body, headers = {} } = {}, dat
 	const signature = createHmac("sha256", k).update(toSign).digest("hex");
 	h.authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`;
 	delete h.host;
-	return { url: cfg.endpoint + path, init: { method, headers: h, body } };
+	return { url: cfg.endpoint + path + (queryString ? "?" + queryString : ""), init: { method, headers: h, body } };
 }
 
 async function r2Head(cfg, key) {

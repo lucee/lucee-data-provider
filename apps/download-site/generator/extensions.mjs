@@ -9,6 +9,9 @@ import {
 	artifactDisplayName, latestDisplayVersion, extensionLexUrl, extensionFileUrl
 } from "../public/js/lib.mjs";
 
+/** an extension that is listed in its group but has no version the site can link */
+export class NoVersionsError extends Error {}
+
 export const ARTIFACTS_URL = "https://artifacts.lucee.org/";
 
 // a logo inside a .lex is only published when it is small; bigger ones need a copy on artifacts.lucee.org
@@ -81,7 +84,7 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 	const snapshotsChanged = snapXml !== undefined && snapUpdated !== (prev?.snapshotsUpdated ?? "");
 	const onCentral = new Set(central.filter((v) => !isSnap(v)));
 	const versions = sortExtensionVersions([...new Set([...metadataVersions(xml).filter((v) => !isSnap(v)), ...onCentral, ...snapshots])]);
-	if (!versions.length) throw new Error(`${g}:${a}: no versions`);
+	if (!versions.length) throw new NoVersionsError(`${g}:${a}: no versions`);
 	// a version seen before keeps its date (also an unknown one), only the newest are asked again
 	const retry = new Set(versions.slice(0, 3));
 	const dated = (await pool(versions, concurrency, async (v) => {
@@ -100,7 +103,7 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 		}
 		return e;
 	})).filter(Boolean);
-	if (!dated.length) throw new Error(`${g}:${a}: no versions`);
+	if (!dated.length) throw new NoVersionsError(`${g}:${a}: no versions`);
 	versions.splice(0, versions.length, ...dated.map((e) => e.v));
 	const latest = versions[0];
 	const display = latestDisplayVersion(versions);
@@ -185,7 +188,8 @@ export async function buildExtensions(prevDetails, { concurrency = 6, log = () =
 				if (logo?.length) logos.set(logoKey(g, a), logo);
 			} catch (e) {
 				errors.push(`${key}: ${e.message}`);
-				if (prevDetails.has(key)) details.set(key, prevDetails.get(key));
+				// no versions left (e.g. only snapshots that are not on the snapshot repository): drop it
+				if (!(e instanceof NoVersionsError) && prevDetails.has(key)) details.set(key, prevDetails.get(key));
 			}
 		});
 	}
