@@ -1,5 +1,5 @@
-// Shared logic of download.lucee.org: used by the pages (browser), the Worker (download.cfm,
-// versionlinks.cfm) and the index generator (Node). No dependencies, no DOM access.
+// Shared logic of download.lucee.org: used by the pages (browser), the Worker (versionlinks.cfm)
+// and the index generator (Node). No dependencies, no DOM access.
 // Mirrors apps/download8 (components/org/lucee/download/Util.cfc, www/index.cfm, www/versions.cfm,
 // components/org/lucee/download/Changelog.cfc) so the static site shows the same thing.
 
@@ -456,15 +456,14 @@ export function esc(s) {
 
 /** the dl-links fragment of one core version (versions table row, /versionlinks.cfm) */
 export function versionLinksHtml(entry) {
-	const v = entry.v;
-	const q = "version=" + encodeURIComponent(v);
+	const q = "version=" + encodeURIComponent(entry.v);
 	const links = coreLinks(entry);
 	let h = '<div class="dl-links">';
 	for (const t of CORE_TYPES) {
 		if (!links[t]) continue;
-		h += `<a href="/download.cfm?${q}&amp;type=${t}" class="has-tooltip" data-tooltip="${esc(DL_INFO[t])}">${esc(CORE_LABELS[t])}</a>`;
+		h += `<a href="${esc(links[t])}" class="has-tooltip" data-tooltip="${esc(DL_INFO[t])}">${esc(CORE_LABELS[t])}</a>`;
 	}
-	h += `<a href="${esc(dockerUrl(v))}" target="_blank" class="has-tooltip" data-tooltip="${esc(DL_INFO.docker)}">Docker</a>`;
+	h += `<a href="${esc(dockerUrl(entry.v))}" target="_blank" class="has-tooltip" data-tooltip="${esc(DL_INFO.docker)}">Docker</a>`;
 	h += `<a href="/changelog.cfm?${q}" class="dl-changelog has-tooltip" data-tooltip="Changelog — issues fixed in this version">Changelog</a>`;
 	return h + "</div>";
 }

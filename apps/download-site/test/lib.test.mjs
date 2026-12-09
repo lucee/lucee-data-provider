@@ -117,10 +117,13 @@ test("LuCLI links", () => {
 	assert.match(L.lucliInstallCommands("0.6.1")[0].cmd, /LUCLI_VERSION=0\.6\.1 sh$/);
 });
 
-test("versionLinksHtml escapes and links through download.cfm", () => {
+test("versionLinksHtml escapes and links the files directly", () => {
 	const h = L.versionLinksHtml({ v: "6.2.4.24", m: "central", x: ["jar"], g: ["express"] });
-	assert.match(h, /href="\/download\.cfm\?version=6\.2\.4\.24&amp;type=express"/);
-	assert.match(h, /href="\/download\.cfm\?version=6\.2\.4\.24&amp;type=jar"/);
+	assert.match(h, /href="https:\/\/github\.com\/lucee\/Lucee\/releases\/download\/6\.2\.4\.24\/lucee-express-6\.2\.4\.24\.zip"/);
+	assert.match(h, /href="https:\/\/repo1\.maven\.org\/maven2\/org\/lucee\/lucee\/6\.2\.4\.24\/lucee-6\.2\.4\.24\.jar"/);
 	assert.match(h, /href="\/changelog\.cfm\?version=6\.2\.4\.24"/);
+	assert.doesNotMatch(h, /download\.cfm/);
+	const snap = L.versionLinksHtml({ v: "8.0.1.165-SNAPSHOT", m: "sonatype", s: "20261209.014405-1", x: ["jar"] });
+	assert.match(snap, /href="https:\/\/central\.sonatype\.com\/repository\/maven-snapshots\/org\/lucee\/lucee\/8\.0\.1\.165-SNAPSHOT\/lucee-8\.0\.1\.165-20261209\.014405-1\.jar"/);
 	assert.equal(L.esc(`<a href="x">'`), "&lt;a href=&quot;x&quot;&gt;&#39;");
 });
