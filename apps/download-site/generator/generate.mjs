@@ -17,6 +17,7 @@ import { buildLucli } from "./lucli.mjs";
 import { fetchTickets, splitByMinor } from "./changelog.mjs";
 import { DirStore, HttpStore, R2Store, r2ConfigFromEnv } from "./store.mjs";
 import { stats } from "./http.mjs";
+import { planCleanup } from "./cleanup.mjs";
 
 export const ALL_PARTS = ["core", "extensions", "lucli", "changelog"];
 
@@ -120,11 +121,15 @@ export async function run(env = process.env, log = console.log) {
 		} catch (e) { errors.push("changelog: " + e.message); status.parts.changelog = { failed: e.message }; }
 	}
 
-	// manifest: hashes of every file ever written (files not produced this run keep their hash)
+	// cleanup: keys the index wrote before but does not produce any more (see cleanup.mjs)
+	const cleanup = await planCleanup({ source, outputs, prevManifest, parts, status, errors });
+
+	// manifest: hashes of every file the index has written (deleted files are removed)
 	const manifest = { schema: 1, files: { ...(prevManifest?.files ?? {}) } };
 	const changed = changedKeys(outputs, prevManifest);
 	for (const [key, o] of outputs) manifest.files[key] = sha256(o.body);
 	status.changed = changed;
+	status.cleanup = cleanup.summary(dryRun);
 	status.errors = errors.slice(0, 200);
 	status.errorCount = errors.length;
 	status.requests = stats.requests;
@@ -134,6 +139,7 @@ export async function run(env = process.env, log = console.log) {
 		// a dir target gets every file (inspection), r2 only the changed ones; manifest last
 		const keys = target.name === "dir" ? [...outputs.keys()].sort() : changed;
 		for (const key of keys) await target.put(key, outputs.get(key).body, outputs.get(key).type);
+		await cleanup.apply({ target, source, dryRun, manifest, log });
 		await target.put("status.json", jsonBody(status), "application/json; charset=utf-8");
 		await target.put("manifest.json", jsonBody(manifest), "application/json; charset=utf-8");
 	}
@@ -148,6 +154,13 @@ export async function run(env = process.env, log = console.log) {
 			+ `${outputs.size} files, ${changed.length} changed, ${errors.length} errors, ${stats.requests} requests, ${status.seconds}s\n\n`
 			+ `| file | size | |\n|---|---|---|\n${big}\n\n`
 			+ (errors.length ? "Errors:\n\n" + errors.slice(0, 50).map((e) => "- " + e.replaceAll("|", "\\|")).join("\n") + "\n" : ""));
+		const c = status.cleanup ?? {};
+		const del = c.deleted ?? c.wouldDelete ?? [];
+		if (del.length || Object.keys(c.skipped ?? {}).length) {
+			appendFileSync(env.GITHUB_STEP_SUMMARY, "\nCleanup" + (dryRun ? " (dry run, nothing deleted)" : "") + ":\n\n"
+				+ del.map((k) => `- ${dryRun ? "would delete" : "deleted"} ${k}`).join("\n") + (del.length ? "\n" : "")
+				+ Object.entries(c.skipped ?? {}).map(([p, why]) => `- skipped ${p}: ${why}`).join("\n") + "\n");
+		}
 	}
 	return { outputs, changed, errors, status };
 }

@@ -2,7 +2,7 @@
 //   dir   a local folder (tests, local preview, dry runs)
 //   r2    the R2 bucket over its S3 API (the workflow)
 //   http  read only, a public base URL such as https://download.lucee.org/data/ (dry runs without secrets)
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { signedRequest } from "../../../scripts/extension-bundles-to-r2.mjs";
 import { http } from "./http.mjs";
@@ -22,6 +22,22 @@ export class DirStore {
 		const p = join(this.dir, checkKey(key));
 		await mkdir(dirname(p), { recursive: true });
 		await writeFile(p, body);
+	}
+	async list(prefix = "") {
+		const out = [];
+		const walk = async (rel) => {
+			let entries;
+			try { entries = await readdir(join(this.dir, rel), { withFileTypes: true }); } catch (e) { if (e.code === "ENOENT") return; throw e; }
+			for (const e of entries) {
+				const k = rel ? `${rel}/${e.name}` : e.name;
+				if (e.isDirectory()) await walk(k); else if (k.startsWith(prefix)) out.push(k);
+			}
+		};
+		await walk("");
+		return out.sort();
+	}
+	async delete(key) {
+		await rm(join(this.dir, checkKey(key)), { force: true });
 	}
 }
 
@@ -53,7 +69,28 @@ export class R2Store {
 		const res = await http(url, init, { timeoutMs: 120000 });
 		if (!res.ok) throw new Error(`R2 PUT ${key}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 	}
+	/** all keys in the bucket (ListObjectsV2, paged) */
+	async list(prefix = "") {
+		const keys = [];
+		let token = "";
+		do {
+			const { url, init } = signedRequest(this.cfg, "GET", "", { query: { "list-type": "2", prefix, ...(token ? { "continuation-token": token } : {}) } });
+			const res = await http(url, init);
+			if (!res.ok) throw new Error(`R2 LIST HTTP ${res.status}`);
+			const xml = await res.text();
+			for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(decodeXml(m[1]));
+			token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? (/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "") : "";
+		} while (token);
+		return keys.sort();
+	}
+	async delete(key) {
+		const { url, init } = signedRequest(this.cfg, "DELETE", checkKey(key));
+		const res = await http(url, init);
+		if (!res.ok && res.status !== 404) throw new Error(`R2 DELETE ${key}: HTTP ${res.status}`);
+	}
 }
+
+const decodeXml = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 export function r2ConfigFromEnv(env) {
 	const g = (k) => (env[k] ?? "").trim();
