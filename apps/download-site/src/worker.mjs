@@ -1,11 +1,10 @@
 // download.lucee.org Worker. Static files (public/) are served by Workers static assets before this
 // script runs; the script only answers the paths that are not files:
 //   /index.cfm, /versions.cfm, /extension.cfm, /changelog.cfm, /lucli.cfm   the static page, query string kept
-//   /download.cfm        302 to a core file or an extension .lex (from the JSON in R2)
 //   /versionlinks.cfm    HTML fragment with the download links of one core version
 //   /data/<key>          the index files in R2 (binding DATA)
 //   /healthcheck[/]      OK
-import { findCore, coreLinks, versionType, versionLinksHtml, latestDisplayVersion, extensionLexUrl } from "../public/js/lib.mjs";
+import { findCore, versionLinksHtml } from "../public/js/lib.mjs";
 
 // extensionless asset paths: with html_handling "auto-trailing-slash" a request for /x.html is redirected to /x
 const PAGES = {
@@ -17,14 +16,8 @@ const PAGES = {
 };
 
 const DATA_KEY = /^[A-Za-z0-9][A-Za-z0-9._\/-]*\.(json|png)$/;
-const GROUP = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
 function text(body, status = 200, headers = {}) {
 	return new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", ...headers } });
-}
-
-function redirect(url) {
-	return new Response(null, { status: 302, headers: { location: url, "cache-control": "public, max-age=300" } });
 }
 
 /** JSON from R2, null when missing; cached in the isolate for a minute */
@@ -53,33 +46,6 @@ async function serveData(env, request, key) {
 	return new Response(obj.body, { headers });
 }
 
-export async function downloadTarget(env, params) {
-	const version = params.get("version") ?? "";
-	const type = params.get("type") ?? "";
-	const groupId = params.get("groupId") ?? "";
-	const artifactId = params.get("artifactId") ?? "";
-	// core file
-	if (version && type && (!artifactId || artifactId === "lucee")) {
-		const entry = findCore(await readData(env, "core.json"), version);
-		const url = entry ? coreLinks(entry)[type] : "";
-		return url ? { url } : { status: 404, body: "Download URL not available." };
-	}
-	if (!groupId || !artifactId) return { status: 400, body: "Missing parameters." };
-	if (!GROUP.test(groupId) || !GROUP.test(artifactId)) return { status: 400, body: "Missing parameters." };
-	const ext = await readData(env, `extensions/${groupId}/${artifactId}.json`);
-	let v = version;
-	if (!v && ext) v = latestDisplayVersion(ext.versions.map((e) => e.v));
-	if (!v) return { status: 404, body: "No version available." };
-	let entry = ext?.versions?.find((e) => e.v === v);
-	// an unlisted release keeps the maven.lucee-services.com link; an unlisted snapshot has no stable URL
-	if (!entry) {
-		if (versionType(v) === "snapshot") return { status: 404, body: "Download URL not available." };
-		entry = { v };
-	}
-	const url = extensionLexUrl(groupId, artifactId, entry);
-	return url ? { url } : { status: 404, body: "Download URL not available." };
-}
-
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
@@ -93,10 +59,6 @@ export default {
 		}
 		if (path.startsWith("/data/")) return serveData(env, request, path.slice(6));
 		switch (path.toLowerCase()) {
-			case "/download.cfm": {
-				const t = await downloadTarget(env, url.searchParams);
-				return t.url ? redirect(t.url) : text(t.body, t.status);
-			}
 			case "/versionlinks.cfm": {
 				const v = url.searchParams.get("version") ?? "";
 				if (!v) return new Response("{}", { status: 400, headers: { "content-type": "application/json" } });

@@ -33,26 +33,9 @@ test("pages of the current site are served from the static shells", async () => 
 	assert.equal(await (await get("/healthcheck")).text(), "OK");
 });
 
-test("download.cfm redirects like the current site", async () => {
-	let r = await get("/download.cfm?version=7.1.2.195&type=jar");
-	assert.equal(r.status, 302);
-	assert.equal(r.headers.get("location"), "https://github.com/lucee/Lucee/releases/download/7.1.2.195/lucee-7.1.2.195.jar");
-	r = await get("/download.cfm?version=6.2.4.24&type=light");
-	assert.equal(r.headers.get("location"), "https://repo1.maven.org/maven2/org/lucee/lucee/6.2.4.24/lucee-6.2.4.24-light.jar");
-	r = await get("/download.cfm?version=6.2.4.24&type=zero");
-	assert.equal(r.status, 404);
-	r = await get("/download.cfm?groupId=org.lucee&artifactId=redis-extension");
-	assert.equal(r.headers.get("location"), "https://repo1.maven.org/maven2/org/lucee/redis-extension/4.2.0.6/redis-extension-4.2.0.6.lex");
-	r = await get("/download.cfm?version=8.0.1.165-SNAPSHOT&type=light");
-	assert.equal(r.headers.get("location"), "https://central.sonatype.com/repository/maven-snapshots/org/lucee/lucee/8.0.1.165-SNAPSHOT/lucee-8.0.1.165-20261209.014405-1-light.jar");
-	r = await get("/download.cfm?groupId=org.lucee&artifactId=redis-extension&version=4.3.0.1-SNAPSHOT");
-	assert.equal(r.headers.get("location"), "https://central.sonatype.com/repository/maven-snapshots/org/lucee/redis-extension/4.3.0.1-SNAPSHOT/redis-extension-4.3.0.1-20261109.081314-1.lex");
-	// a snapshot that is not listed has no stable URL
-	assert.equal((await get("/download.cfm?groupId=org.lucee&artifactId=redis-extension&version=4.3.0.0-SNAPSHOT")).status, 404);
-	assert.equal((await get("/download.cfm?version=8.0.1.1-SNAPSHOT&type=jar")).status, 404);
-	assert.equal((await get("/download.cfm")).status, 400);
-	assert.equal((await get("/download.cfm?groupId=org.lucee&artifactId=../x")).status, 400);
-	assert.equal((await get("/download.cfm?groupId=org.lucee&artifactId=unknown-extension")).status, 404);
+test("no download.cfm endpoint: 404 like any unknown path", async () => {
+	assert.equal((await get("/download.cfm?version=7.1.2.195&type=jar")).status, 404);
+	assert.equal((await get("/download.cfm?groupId=org.lucee&artifactId=redis-extension")).status, 404);
 });
 
 test("data files and version links", async () => {
@@ -62,5 +45,5 @@ test("data files and version links", async () => {
 	assert.equal((await get("/data/../secret")).status, 404);
 	assert.equal((await get("/data/missing.json")).status, 404);
 	const html = await (await get("/versionlinks.cfm?version=7.1.2.195")).text();
-	assert.match(html, /download\.cfm\?version=7\.1\.2\.195&amp;type=express/);
+	assert.match(html, /href="https:\/\/github\.com\/lucee\/Lucee\/releases\/download\/7\.1\.2\.195\/lucee-express-7\.1\.2\.195\.zip"/);
 });

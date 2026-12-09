@@ -4,7 +4,7 @@ import {
 	esc, tracks, versionGroups, coreLinks, coreChecksums, findCore, baseVersion, versionType, dockerUrl,
 	DL_INFO, TYPE_LABELS, versionLinksHtml, changelogFor, changelogMarkdown, minorOf, JIRA_BROWSE,
 	lucliLinks, lucliHasDownloads, lucliSnapshotLinks, lucliInstallCommands, LUCLI_INFO, LUCLI_SITE,
-	artifactDisplayName
+	artifactDisplayName, extensionLexUrl
 } from "./lib.mjs";
 
 const app = document.getElementById("app");
@@ -112,6 +112,8 @@ function lucliSection(lucli) {
 <hr class="section-divider">`;
 }
 
+const lexLink = (u) => u ? `<a class="btn-dl primary" href="${esc(u)}">Download</a>` : "";
+
 function extensionCard(e) {
 	const href = `/extension.cfm?groupId=${enc(e.g)}&artifactId=${enc(e.a)}`;
 	return `<div class="ext-card" role="link" tabindex="0" data-href="${esc(href)}" data-name="${esc(e.name.toLowerCase())}">
@@ -124,7 +126,7 @@ function extensionCard(e) {
 		</div>
 		<span class="ext-card-arrow">→</span>
 	</div>
-	<div class="ext-card-footer"><a class="ext-dl-btn" href="/download.cfm?groupId=${enc(e.g)}&amp;artifactId=${enc(e.a)}">Download .lex</a></div>
+	${e.url ? `<div class="ext-card-footer"><a class="ext-dl-btn" href="${esc(e.url)}">Download .lex</a></div>` : ""}
 </div>`;
 }
 
@@ -283,7 +285,7 @@ async function pageExtension() {
 		if (!list.length) return "";
 		const rows = list.map((e, i) => {
 			const minCore = e.v === d.metaVersion ? d.minCore : "";
-			return `<tr${i >= PREVIEW ? ' class="ver-hidden" style="display:none"' : ""}><td><strong>${esc(e.v)}</strong></td><td class="text-muted">${e.d ? esc(fmtDate(e.d)) : "—"}</td><td class="text-muted">${minCore ? esc(minCore) + "+" : "—"}</td><td><div class="dl-links"><a class="btn-dl primary" href="/download.cfm?groupId=${enc(g)}&amp;artifactId=${enc(a)}&amp;version=${enc(e.v)}">Download</a></div></td></tr>`;
+			return `<tr${i >= PREVIEW ? ' class="ver-hidden" style="display:none"' : ""}><td><strong>${esc(e.v)}</strong></td><td class="text-muted">${e.d ? esc(fmtDate(e.d)) : "—"}</td><td class="text-muted">${minCore ? esc(minCore) + "+" : "—"}</td><td><div class="dl-links">${lexLink(extensionLexUrl(g, a, e))}</div></td></tr>`;
 		}).join("");
 		return `<div class="version-group"><div class="version-group-title">${label} <span class="version-type-badge ${t}">${t.toUpperCase()}</span></div>
 	<table class="versions-table"><thead><tr><th>Version</th><th>Released</th><th>Requires Lucee</th><th>Download</th></tr></thead><tbody>${rows}</tbody></table>

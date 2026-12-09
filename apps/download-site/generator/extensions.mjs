@@ -153,8 +153,13 @@ export async function groupList(g) {
 	return groupArtifacts(await getText(`${MAVEN_LUCEE}${groupPath(g)}/maven-metadata.xml`));
 }
 
+/** overview entry; url = .lex of the version shown as latest (the "Download .lex" button of the card) */
 export function overviewEntry(d) {
-	return { g: d.g, a: d.a, name: d.name, image: d.image, latest: d.latest, latestDate: d.latestDate };
+	const shown = (d.versions ?? []).find((e) => e.v === d.latest);
+	return {
+		g: d.g, a: d.a, name: d.name, image: d.image, latest: d.latest, latestDate: d.latestDate,
+		url: shown ? extensionLexUrl(d.g, d.a, shown) : ""
+	};
 }
 
 /**
