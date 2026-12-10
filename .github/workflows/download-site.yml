@@ -1,7 +1,7 @@
 name: Download site
 
 # Tests and deploys the download.lucee.org worker (apps/download-site): static pages and scripts,
-# /download.cfm redirects and /data/* from the R2 bucket. The data itself comes from download-index.yml.
+# /download.cfm redirects (backward compatibility for external clients) and /data/* from the R2 bucket. The data itself comes from download-index.yml.
 
 on:
   pull_request:

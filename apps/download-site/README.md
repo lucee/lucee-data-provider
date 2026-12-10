@@ -8,7 +8,7 @@ stored in an R2 bucket. The download links of the pages point straight to the fi
 public/              static assets (pages, scripts, styles) served by the worker
   js/lib.mjs         shared logic: version types, tracks, download links, changelog ranges
   js/pages.mjs       renders the pages (same markup and classes as apps/download8)
-src/worker.mjs       routes: *.cfm pages, /versionlinks.cfm, /data/* from R2, /healthcheck
+src/worker.mjs       routes: *.cfm pages, /download.cfm, /versionlinks.cfm, /data/* from R2, /healthcheck
 generator/           builds the JSON indexes (Node 22, no dependencies)
 scripts/dev-server.mjs  local preview
 test/                node --test
@@ -23,9 +23,16 @@ test/                node --test
 | `/extension.cfm?groupId=&artifactId=` | `extension.html` |
 | `/changelog.cfm?version=` | `changelog.html` |
 | `/lucli.cfm` | `lucli.html` |
+| `/download.cfm?version=&type=` | 302 to the core file (GitHub release or Maven), for external clients |
+| `/download.cfm?groupId=&artifactId=[&version=]` | 302 to the `.lex` (latest release when no version), for external clients |
 | `/versionlinks.cfm?version=` | HTML fragment with the download links of one version |
 | `/data/<file>` | JSON indexes and extension logos from R2 |
 | `/healthcheck` | `OK` |
+
+`/download.cfm` is kept for backward compatibility only: existing scripts and tools call it directly.
+No page, index or link of this site points to it; the pages link the files directly.
+Every `/download.cfm` response (redirects and errors) carries `Deprecation: @1796860800` (RFC 9745, 2026-12-10)
+and `Link: <https://download.lucee.org/>; rel="deprecation"`. There is no `Sunset` header, because no removal date is set.
 
 ## Data files
 
