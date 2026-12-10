@@ -9,6 +9,7 @@ workers_dev = true
 routes = [
   { pattern = "download.lucee.org", custom_domain = true },
   { pattern = "downloads.lucee.org", custom_domain = true },
+  { pattern = "download.lucee-services.com", custom_domain = true },
 ]
 
 [assets]
