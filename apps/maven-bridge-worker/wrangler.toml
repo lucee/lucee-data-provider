@@ -14,9 +14,10 @@ routes = [
 [assets]
 directory = "./public"
 
-# hourly refresh of the provider indexes and upstream group files
+# hourly refresh of the provider indexes and upstream group files;
+# daily expiry of ALPHA, BETA and RC objects older than R2_PRERELEASE_RETENTION_DAYS
 [triggers]
-crons = ["0 * * * *"]
+crons = ["0 * * * *", "15 3 * * *"]
 
 # CPU limit per invocation (Workers Paid only; a deploy on the Free plan fails with it).
 # Background checksum work (waitUntil) counts toward the same limit. Hashing a ~66 MB core jar
@@ -66,6 +67,12 @@ R2_PREFIX = ""
 R2_SNAPSHOT_PREFIX = "snapshots/"
 # days after which stored SNAPSHOT files are deleted (lifecycle rule set by scripts/provision.mjs), 0 = keep forever
 R2_SNAPSHOT_RETENTION_DAYS = "90"
+# days after which ALPHA, BETA and RC objects (outside the snapshot prefix) are deleted by the daily cron; 0 = disable
+R2_PRERELEASE_RETENTION_DAYS = "90"
+# Maven version qualifiers expired by that cron (comma separated; a leading "-" or trailing "." is ignored)
+R2_PRERELEASE_QUALIFIERS = "ALPHA,BETA,RC"
+# "true": log matches but do not delete
+R2_PRERELEASE_CLEANUP_DRY_RUN = "false"
 # checksums missing upstream are computed from artifacts up to this size (MB), 0 = never
 CHECKSUM_MAX_MB = "128"
 # larger artifacts are hashed in the background (the checksum answers 404 until it is cached), 0 = always

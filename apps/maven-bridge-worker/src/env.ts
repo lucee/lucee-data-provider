@@ -74,6 +74,20 @@ export interface Env {
 	 * which sets the bucket's lifecycle rule. Default 90, 0 = keep forever.
 	 */
 	R2_SNAPSHOT_RETENTION_DAYS?: string;
+	/**
+	 * Days after which ALPHA, BETA and RC objects (outside R2_SNAPSHOT_PREFIX) are deleted
+	 * by the daily cron. Default 90, 0 = disable the job.
+	 */
+	R2_PRERELEASE_RETENTION_DAYS?: string;
+	/**
+	 * Comma-separated Maven version qualifiers expired by the daily cron
+	 * (e.g. "ALPHA,BETA,RC"). Default ALPHA,BETA,RC.
+	 */
+	R2_PRERELEASE_QUALIFIERS?: string;
+	/**
+	 * "true": the daily cron logs matching keys but does not delete them.
+	 */
+	R2_PRERELEASE_CLEANUP_DRY_RUN?: string;
 	/** Secret: access key id of the IAM user that reads the S3 bucket behind the CDN (see README, "S3 upstream"). */
 	S3_UPSTREAM_ACCESS_KEY_ID?: string;
 	/** Secret: secret access key of that IAM user. Without both secrets misses are fetched from the CDN URL. */

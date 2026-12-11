@@ -126,13 +126,26 @@ request for it (once more, then stored for another retention period). Release fi
 The provision script reads the bucket's rules first and keeps all other rules (the lifecycle API
 replaces the whole list); it only writes when the rule differs.
 
+#### Pre-release expiry (ALPHA, BETA, RC)
+
+R2 lifecycle rules can only match a key prefix, so ALPHA, BETA and RC artifacts (which live in the
+normal Maven folders next to releases, and as flat files at the bucket root) are expired by a daily
+cron (`15 3 * * *`) instead. The job lists the bucket, skips `R2_PREFIX` + `R2_SNAPSHOT_PREFIX`
+(already covered by the snapshot lifecycle rule), and deletes objects whose keys contain a version
+qualifier `-ALPHA`, `-BETA` or `-RC` and whose upload time is older than
+`R2_PRERELEASE_RETENTION_DAYS` (default 90). `0` disables the job. Group and artifact
+`maven-metadata.xml` files are left in place; metadata inside an expired pre-release version
+directory is removed with that version. A run that cannot finish stores a cursor in KV and continues
+the next day. `R2_PRERELEASE_CLEANUP_DRY_RUN = "true"` logs matches without deleting. A later request
+for a deleted file may store it again while an origin fallback is still enabled.
+
 ForgeBox downloads are not filled (they are served by ForgeBox, not mirrored).
 
 ### Caching
 
 The CFML bridge kept everything in the server scope. Here:
 
-- **KV (`BRIDGE_CACHE`)**: REST provider indexes (`index:<groupId>`), refreshed by the **hourly cron**.
+- **KV (`BRIDGE_CACHE`)**: REST provider indexes (`index:<groupId>`), refreshed by the **hourly cron**. The daily pre-release cleanup also stores a resume cursor here (`prerelease-cleanup:resume`) when a run cannot finish.
   Entries older than `CACHE_TTL_MINUTES` are served while a refresh runs in the background; if the
   provider is down the last good copy is used. Upstream group files (`upstream:<url>`, the group
   `maven-metadata.xml` and listing) are kept in KV too, written by the cron and whenever they change,
@@ -200,6 +213,9 @@ curl -H "X-Flush-Token: $FLUSH_TOKEN" "https://mvn.lucee-services.com/org/lucee/
 | `S3_UPSTREAM_REGION` | `eu-west-1` | AWS region of that bucket |
 | `S3_UPSTREAM_URL` | `https://cdn-s3.lucee.org/` | origin the bucket is served at; only URLs below it are read from S3 |
 | `R2_SNAPSHOT_RETENTION_DAYS` | `90` | stored SNAPSHOT files are deleted by an R2 lifecycle rule this many days after they were stored (`0` = never); applied by `scripts/provision.mjs` on deploy |
+| `R2_PRERELEASE_RETENTION_DAYS` | `90` | ALPHA, BETA and RC objects outside the snapshot prefix are deleted by the daily cron this many days after they were stored (`0` = disable the job) |
+| `R2_PRERELEASE_QUALIFIERS` | `ALPHA,BETA,RC` | Maven version qualifiers expired by that cron, comma separated |
+| `R2_PRERELEASE_CLEANUP_DRY_RUN` | `false` | `true`: the daily cron logs matching keys but does not delete them |
 
 Secrets: `FLUSH_TOKEN` (`wrangler secret put FLUSH_TOKEN`; CI sets it from the
 `MAVEN_BRIDGE_FLUSH_TOKEN` secret when that exists), and `S3_UPSTREAM_ACCESS_KEY_ID` /
