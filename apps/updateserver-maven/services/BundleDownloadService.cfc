@@ -15,6 +15,9 @@ component accessors=true {
 	property name="lexFallback"         type="boolean" default=true;
 	property name="lexMaxBytes"         type="numeric" default=104857600;
 	property name="lexTimeout"          type="numeric" default=60;
+	// seconds a bundle that was not found is remembered (no new lookup until then), 0: not remembered.
+	// Short, a jar uploaded right after a miss (e.g. with the "Upload Maven jar" workflow) is found soon after.
+	property name="notFoundSeconds"     type="numeric" default=60;
 
 	variables._lookupCache = {};
 	// the .lex files this instance has unpacked into the bundle cache: url > true
@@ -110,10 +113,13 @@ component accessors=true {
 			}
 		}
 
-		// Really not found, cache this result for 10m to avoid
-		// repeated 404 lookups which have to go through all the hoops to get
-		// here
-		return _saveToCache( argumentCollection=arguments, bundleUrl="", cacheExpires=DateAdd( 'n', 10, Now() ) );
+		// Really not found: remember it for notFoundSeconds, to avoid repeated 404 lookups which have to go
+		// through all the hoops to get here. Kept short, the jar can be published right after a miss.
+		var notFound = _createBundleInfo( argumentCollection=arguments, bundleUrl="", cacheExpires=DateAdd( 's', Max( getNotFoundSeconds(), 0 ), Now() ) );
+		if ( getNotFoundSeconds() <= 0 ) {
+			return notFound;
+		}
+		return _saveToCache( argumentCollection=arguments, bundleUrl="", cacheExpires=notFound.cacheExpires );
 	}
 
 	/**
