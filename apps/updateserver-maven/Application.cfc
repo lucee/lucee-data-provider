@@ -38,6 +38,8 @@ component {
 		application.servicesLoading       = false;
 		// in-memory request limits, used from the first request, before the other services are ready
 		application.floodControl          = new services.FloodControl();
+		// repeated bundle 404s per client IP and path, see services.NotFoundLimit
+		application.notFoundLimit         = new services.NotFoundLimit();
 		// the serialised listings, in memory (see services.InfoListingCache): the extension /info, and the core
 		// update /info/{version} and /list (one entry per version asked for, so more of them)
 		application.infoListingCache      = new services.InfoListingCache();

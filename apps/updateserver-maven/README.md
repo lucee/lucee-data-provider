@@ -450,6 +450,27 @@ once per blocked request). Query strings are never logged.
 Defaults: 10 requests per 60 seconds, then a 300 second block.
 `FLOOD_CONTROL_ENABLED=false` turns it off.
 
+### Repeated bundle 404s
+
+Each instance also counts the bundle downloads
+(`/rest/update/provider/download/{bundlename}/{bundleversion}`) that answered
+`404`, per client IP and path (the query string is not part of the key, the
+client IP is the one of the flood control). When one IP gets more than
+`NOT_FOUND_LIMIT_MAX` bundle 404s for the same path within
+`NOT_FOUND_LIMIT_WINDOW_SECONDS`, further requests for that path from that IP
+are answered with `429`, `Retry-After` and `Cache-Control: no-store` for
+`NOT_FOUND_LIMIT_BLOCK_SECONDS`. The `429` is answered before any bundle
+lookup. Other paths and other IPs are not affected.
+
+The counts live only in the instance's memory, expired entries are dropped,
+the map is bounded by `NOT_FOUND_LIMIT_MAX_ENTRIES` (a new key past the cap is
+not tracked), and everything is dropped when the instance stops. A line
+`NOT_FOUND_LIMIT blocked ip=... path=...` is written once per block. Query
+strings are never logged.
+
+Defaults: more than 3 bundle 404s in 3600 seconds, then a 3600 second block.
+`NOT_FOUND_LIMIT_ENABLED=false` turns it off.
+
 ## Environment variables
 
 No secrets. All of these are optional (the image already sets the Cloud
@@ -479,6 +500,11 @@ Run defaults):
 | `FLOOD_WINDOW_SECONDS` | `60`. The window the request count is measured over. |
 | `FLOOD_BLOCK_SECONDS` | `300`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
 | `FLOOD_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. Expired keys are dropped; a new key past the cap is allowed and not stored. |
+| `NOT_FOUND_LIMIT_ENABLED` | `true`. In-memory limit for repeated bundle 404s per client IP and path, see Repeated bundle 404s. `false` turns it off. |
+| `NOT_FOUND_LIMIT_MAX` | `3`. How many bundle 404s one IP may get for the same path in `NOT_FOUND_LIMIT_WINDOW_SECONDS`; the next one starts the block. |
+| `NOT_FOUND_LIMIT_WINDOW_SECONDS` | `3600`. The window the bundle 404s are counted over. |
+| `NOT_FOUND_LIMIT_BLOCK_SECONDS` | `3600`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
+| `NOT_FOUND_LIMIT_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. |
 | `SERVICES_RETRY_SECONDS` | `30`. When loading the provider services fails (for example an IO error on the shared cache folder), the next request after this many seconds starts a new load. The failure is never kept for the life of the instance. |
 | `PORT` | Cloud Run sets this to `8080` |
 | `FORGEBOX_ENGINE_URL` | `https://downloads.ortussolutions.com/lucee/lucee/`. Base of the `forgebox/{version}` redirect: `{base}{version}/cf-engine-{version}[-light].zip` |
