@@ -632,6 +632,7 @@ component {
 
 		content reset=true;
 		header statuscode="404" statustext=text;
+		header name="Cache-Control" value=services.DownloadCaching::forNotFound();
 		echo( text );
 	}
 
