@@ -531,6 +531,7 @@ component {
 		,          boolean allowRedirect = true restargsource="url"
 	) {
 		if ( _answerOptions() ) return;
+		if ( _answerNotFoundLimit() ) return;
 		_bind();
 		if ( arguments.bundleName == 'lucee.core' ) {
 			return downloadCore( arguments.bundleVersion );
@@ -624,14 +625,58 @@ component {
 			deletefile = true;
 	}
 
+	/**
+	 * 429 with Retry-After when this client IP already got more than the allowed number of 404s for this bundle
+	 * path, see services.NotFoundLimit. Answered before any lookup. An error in the check never fails the request.
+	 */
+	private boolean function _answerNotFoundLimit() {
+		var limit = application.notFoundLimit ?: "";
+		if ( !IsObject( limit ) ) {
+			return false;
+		}
+
+		try {
+			var decision = limit.check();
+		} catch ( any e ) {
+			SystemOutput( "NOT_FOUND_LIMIT error: #e.message#", true );
+			return false;
+		}
+		if ( decision.allowed ) {
+			return false;
+		}
+
+		content reset=true type="text/plain";
+		header statuscode="429" statustext="Too Many Requests";
+		header name="Retry-After" value=Max( 1, Int( decision.retryAfter ) );
+		header name="Cache-Control" value="no-store";
+		echo( "Too Many Requests" );
+
+		return true;
+	}
+
+	private function _recordBundleNotFound() {
+		var limit = application.notFoundLimit ?: "";
+		if ( !IsObject( limit ) ) {
+			return;
+		}
+		try {
+			limit.record();
+		} catch ( any e ) {
+			SystemOutput( "NOT_FOUND_LIMIT error: #e.message#", true );
+		}
+	}
+
 	private function _doBundle404( bundleName, bundleVersion ) {
 		var text = "No jar available for bundle " & arguments.bundleName & " in Version " & arguments.bundleVersion;
+
+		_recordBundleNotFound();
 
 		_artifactNotFound( type="bundle", id=arguments.bundleName, version=arguments.bundleVersion, qualifier="jar" );
 		logger( text=text, type="warn" );
 
 		content reset=true;
 		header statuscode="404" statustext=text;
+		header name="Cache-Control" value=services.DownloadCaching::forNotFound();
 		echo( text );
 	}
 

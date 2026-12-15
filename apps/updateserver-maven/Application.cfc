@@ -38,6 +38,8 @@ component {
 		application.servicesLoading       = false;
 		// in-memory request limits, used from the first request, before the other services are ready
 		application.floodControl          = new services.FloodControl();
+		// repeated bundle 404s per client IP and path, see services.NotFoundLimit
+		application.notFoundLimit         = new services.NotFoundLimit();
 		// the serialised listings, in memory (see services.InfoListingCache): the extension /info, and the core
 		// update /info/{version} and /list (one entry per version asked for, so more of them)
 		application.infoListingCache      = new services.InfoListingCache();
@@ -404,7 +406,7 @@ component {
 			, lexFallback         = _envBoolean( "BUNDLE_LEX_FALLBACK", true )
 			, lexMaxBytes         = Val( server.system.environment.BUNDLE_LEX_MAX_MB ?: 100 ) * 1048576
 			, lexTimeout          = Val( server.system.environment.BUNDLE_LEX_TIMEOUT ?: 60 )
-			, notFoundSeconds     = Val( server.system.environment.BUNDLE_NOT_FOUND_CACHE_SECONDS ?: 60 )
+			, notFoundSeconds     = Val( server.system.environment.BUNDLE_NOT_FOUND_CACHE_SECONDS ?: 600 )
 		);
 		extMetaReader.setBundleDownloadservice( bundleDownloadService );
 		_stepEnd( "bundle download service", t );

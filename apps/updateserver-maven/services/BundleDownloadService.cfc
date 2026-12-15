@@ -16,8 +16,10 @@ component accessors=true {
 	property name="lexMaxBytes"         type="numeric" default=104857600;
 	property name="lexTimeout"          type="numeric" default=60;
 	// seconds a bundle that was not found is remembered (no new lookup until then), 0: not remembered.
-	// Short, a jar uploaded right after a miss (e.g. with the "Upload Maven jar" workflow) is found soon after.
-	property name="notFoundSeconds"     type="numeric" default=60;
+	// A miss walks through every repository, alias and extension .lex candidate (several seconds), and some clients
+	// ask for the same missing bundle every few minutes, so it is remembered for 10 minutes. A jar uploaded right
+	// after a miss (e.g. with the "Upload Maven jar" workflow) is found once this has passed.
+	property name="notFoundSeconds"     type="numeric" default=600;
 
 	variables._lookupCache = {};
 	// the .lex files this instance has unpacked into the bundle cache: url > true

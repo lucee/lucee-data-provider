@@ -27,15 +27,15 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 
 		describe( "Bundle download: a bundle that was not found", function() {
 
-			it( title="is remembered for 60 seconds by default", body=function() {
+			it( title="is remembered for 10 minutes by default", body=function() {
 				var matcher = new BundleLateUploadMatcherStub( variables.jarUrl );
 				var service = _service( matcher );
 
-				expect( service.getNotFoundSeconds() ).toBe( 60 );
+				expect( service.getNotFoundSeconds() ).toBe( 600 );
 
 				var miss = service.findBundle( "example.extension", "1.0.0.1-SNAPSHOT" );
 				expect( miss.url ).toBe( "" );
-				expect( DateDiff( "s", Now(), miss.cacheExpires ) ).toBeLTE( 60 );
+				expect( DateDiff( "s", Now(), miss.cacheExpires ) ).toBeLTE( 600 );
 
 				// published right after the miss: the miss is still remembered, no new lookup
 				matcher.publish();

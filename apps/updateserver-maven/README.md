@@ -205,7 +205,9 @@ ARTIFACT_NOT_FOUND
    requested one first, `ifGenerationMatch=0`: an object that is there is never
    overwritten), and the download is answered from the cache (step 2).
 4. Otherwise `404`, remembered per instance for `BUNDLE_NOT_FOUND_CACHE_SECONDS`
-   (default 60 seconds), so a jar published right after a miss is found soon after.
+   (default 600 seconds), so repeated requests for a bundle that is not hosted do not walk through
+   the repositories again. A jar published right after a miss is found once that time has passed.
+   The `404` is sent with `Cache-Control: public, max-age=` `NOT_FOUND_CACHE_SECONDS` (default 300).
 
 Costs and load:
 
@@ -448,6 +450,27 @@ once per blocked request). Query strings are never logged.
 Defaults: 10 requests per 60 seconds, then a 300 second block.
 `FLOOD_CONTROL_ENABLED=false` turns it off.
 
+### Repeated bundle 404s
+
+Each instance also counts the bundle downloads
+(`/rest/update/provider/download/{bundlename}/{bundleversion}`) that answered
+`404`, per client IP and path (the query string is not part of the key, the
+client IP is the one of the flood control). When one IP gets more than
+`NOT_FOUND_LIMIT_MAX` bundle 404s for the same path within
+`NOT_FOUND_LIMIT_WINDOW_SECONDS`, further requests for that path from that IP
+are answered with `429`, `Retry-After` and `Cache-Control: no-store` for
+`NOT_FOUND_LIMIT_BLOCK_SECONDS`. The `429` is answered before any bundle
+lookup. Other paths and other IPs are not affected.
+
+The counts live only in the instance's memory, expired entries are dropped,
+the map is bounded by `NOT_FOUND_LIMIT_MAX_ENTRIES` (a new key past the cap is
+not tracked), and everything is dropped when the instance stops. A line
+`NOT_FOUND_LIMIT blocked ip=... path=...` is written once per block. Query
+strings are never logged.
+
+Defaults: more than 3 bundle 404s in 3600 seconds, then a 3600 second block.
+`NOT_FOUND_LIMIT_ENABLED=false` turns it off.
+
 ## Environment variables
 
 No secrets. All of these are optional (the image already sets the Cloud
@@ -477,6 +500,11 @@ Run defaults):
 | `FLOOD_WINDOW_SECONDS` | `60`. The window the request count is measured over. |
 | `FLOOD_BLOCK_SECONDS` | `300`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
 | `FLOOD_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. Expired keys are dropped; a new key past the cap is allowed and not stored. |
+| `NOT_FOUND_LIMIT_ENABLED` | `true`. In-memory limit for repeated bundle 404s per client IP and path, see Repeated bundle 404s. `false` turns it off. |
+| `NOT_FOUND_LIMIT_MAX` | `3`. How many bundle 404s one IP may get for the same path in `NOT_FOUND_LIMIT_WINDOW_SECONDS`; the next one starts the block. |
+| `NOT_FOUND_LIMIT_WINDOW_SECONDS` | `3600`. The window the bundle 404s are counted over. |
+| `NOT_FOUND_LIMIT_BLOCK_SECONDS` | `3600`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
+| `NOT_FOUND_LIMIT_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. |
 | `SERVICES_RETRY_SECONDS` | `30`. When loading the provider services fails (for example an IO error on the shared cache folder), the next request after this many seconds starts a new load. The failure is never kept for the life of the instance. |
 | `PORT` | Cloud Run sets this to `8080` |
 | `FORGEBOX_ENGINE_URL` | `https://downloads.ortussolutions.com/lucee/lucee/`. Base of the `forgebox/{version}` redirect: `{base}{version}/cf-engine-{version}[-light].zip` |
@@ -501,7 +529,7 @@ Run defaults):
 | `BUNDLE_LEX_FALLBACK` | `true`. Look for a bundle that is on no Maven repository inside the extension `.lex` files |
 | `BUNDLE_LEX_MAX_MB` | `100`. Largest `.lex` that is downloaded for it |
 | `BUNDLE_LEX_TIMEOUT` | `60`. Download timeout of a `.lex` in seconds |
-| `BUNDLE_NOT_FOUND_CACHE_SECONDS` | `60`. How long a bundle download that was not found is remembered per instance (no new lookup until then). `0`: not remembered |
+| `BUNDLE_NOT_FOUND_CACHE_SECONDS` | `600`. How long a bundle download that was not found is remembered per instance (no new lookup until then). `0`: not remembered |
 
 Jira changelogs are read from the public Jira Cloud API and cached under
 `CACHE_DIR/jira/` (default `/download/provider/jira/`); no Jira token is required. The live Jira fetch runs in the background after the provider is ready and never blocks startup.
