@@ -21,23 +21,39 @@ import {
 	splitMetadataChecksum,
 	summarizeVersions,
 	versionsFingerprint,
+	xmlEscape,
+	GROUP_INDEX_NAME,
 	type DirectoryEntry,
 	type GroupArtifact
 } from "./metadata-generate";
-import { mavenTimestamp } from "./cfml";
+import { encodeForHtml, mavenTimestamp } from "./cfml";
+import { renderListingPage } from "./chrome";
+import { sortVersions } from "./maven-version";
 import {
 	artifactFromR2Key,
 	eventObjectKeys,
 	listArtifactIds,
 	listArtifactVersions,
 	listDirectoryEntries,
-	listRootsFromConfig
+	listRootsFromConfig,
+	listVersionFiles,
+	type R2ObjectEntry
 } from "./r2-metadata";
 import { createUpstreamFetcher, type UpstreamFetcher } from "./s3-upstream";
 import { contentTypeForPath, type BridgeSupport, type SupportIo, type UpstreamContent } from "./support";
 
 /** Cache API origin for generated metadata: a fixed key, not the request host. */
 const GENERATED_CACHE_ORIGIN = "https://lucee-maven-bridge.internal";
+
+/**
+ * Retired artifact (lucee/extension-mcp is archived): never listed, its metadata is never rebuilt,
+ * and every request below org/lucee/mcp-extension/ is answered 404 without an upstream fetch.
+ */
+export const RETIRED_ARTIFACT_IDS: readonly string[] = ["mcp-extension"];
+
+export function isRetiredArtifactId(artifactId: string | undefined): boolean {
+	return !!artifactId && RETIRED_ARTIFACT_IDS.includes(artifactId.toLowerCase());
+}
 
 const GENERATION_KEY = "cache-generation";
 /** bumped by ?flush=metadata; part of the Cache API key of every listing and metadata file */
@@ -237,6 +253,9 @@ export class RuntimeIo implements SupportIo {
 		if (this.shouldGenerateMetadata(support, rel)) {
 			return this.getGeneratedMetadata(support, rel);
 		}
+		if (this.shouldGenerateListing(support, rel)) {
+			return this.getGeneratedListing(support, rel);
+		}
 
 		const ttlSeconds = this.config.metadataCacheTtlSeconds;
 		const cacheKey =
@@ -413,9 +432,89 @@ export class RuntimeIo implements SupportIo {
 		return this.generatedMetadataKind(support, rel) !== undefined;
 	}
 
+	// --- r2 mode: artifact / version directory listings and SNAPSHOT version metadata from the R2 objects ---
+
+	/**
+	 * In r2 mode the artifact listing (org/lucee/<a>/), the version listing (org/lucee/<a>/<v>/) and the
+	 * version-level maven-metadata.xml (+ checksums) are built from the objects in R2 instead of being
+	 * read from the upstream. merge and upstream keep reading them from the upstream first.
+	 */
+	private shouldGenerateListing(support: BridgeSupport, rel: string): boolean {
+		if (this.config.metadataSource !== "r2") return false;
+		if (!support.hasUpstream()) return false;
+		return this.listingKind(support, rel) !== undefined;
+	}
+
+	private listingKind(
+		support: BridgeSupport,
+		rel: string
+	): { kind: "artifact-index" | "version-index" | "version-metadata"; artifactId: string; version?: string; checksumType?: ChecksumType } | undefined {
+		const path = cleanRel(rel);
+		const prefix = support.groupPath + "/";
+		if (!path.startsWith(prefix)) return undefined;
+		const segs = path.slice(prefix.length).split("/");
+		if (segs.some((s) => !s.length)) return undefined;
+		if (segs.length === 2 && segs[1].toLowerCase() === GROUP_INDEX_NAME) return { kind: "artifact-index", artifactId: segs[0] };
+		if (segs.length === 3 && segs[2].toLowerCase() === GROUP_INDEX_NAME) {
+			return { kind: "version-index", artifactId: segs[0], version: segs[1] };
+		}
+		if (segs.length === 3) {
+			const meta = splitMetadataChecksum(segs[2]);
+			if (meta) return { kind: "version-metadata", artifactId: segs[0], version: segs[1], checksumType: meta.checksumType };
+		}
+		return undefined;
+	}
+
+	private async getGeneratedListing(support: BridgeSupport, rel: string): Promise<UpstreamContent> {
+		const path = cleanRel(rel);
+		const ttlSeconds = this.config.metadataCacheTtlSeconds;
+		const cacheReq = ttlSeconds > 0 ? await this.generatedCacheRequest(`listing:${path}`) : undefined;
+		const hit = await this.cacheGet(cacheReq);
+		if (hit) return { body: await hit.text(), contentType: contentTypeForPath(path) };
+		const content = await this.buildListingFromR2(support, path);
+		this.cachePut(cacheReq, content.body, ttlSeconds, content.contentType);
+		return content;
+	}
+
+	private async buildListingFromR2(support: BridgeSupport, path: string): Promise<UpstreamContent> {
+		const target = this.listingKind(support, path)!;
+		const notFound = () => new BridgeError(`Not found [${path}]`, UPSTREAM_NOT_FOUND);
+		const bucket = this.artifacts;
+		if (!bucket || isRetiredArtifactId(target.artifactId)) throw notFound();
+		const roots = listRootsFromConfig(this.config);
+		if (target.kind === "artifact-index") {
+			const versions = sortVersions(await listArtifactVersions(bucket, support.groupPath, target.artifactId, roots));
+			if (!versions.length) throw notFound();
+			const title = `${encodeForHtml(support.groupId)}:${encodeForHtml(target.artifactId)}`;
+			const lines = ['<a href="maven-metadata.xml">maven-metadata.xml</a>\n'];
+			for (const v of versions) lines.push(`<a href="${encodeForHtml(v)}/">${encodeForHtml(v)}/</a>\n`);
+			return { body: renderListingPage(title, title, lines), contentType: contentTypeForPath(path) };
+		}
+		const version = target.version!;
+		const files = await listVersionFiles(bucket, support.groupPath, target.artifactId, version, roots);
+		if (!files.length) throw notFound();
+		const isSnapshot = version.toUpperCase().endsWith("-SNAPSHOT");
+		if (target.kind === "version-index") {
+			const baseName = `${target.artifactId}-${version}`;
+			const lines: string[] = [];
+			if (isSnapshot) lines.push('<a href="maven-metadata.xml">maven-metadata.xml</a>\n');
+			for (const f of files) lines.push(`<a href="${encodeForHtml(f.name)}">${encodeForHtml(f.name)}</a>\n`);
+			const title = encodeForHtml(baseName);
+			return { body: renderListingPage(title, title, lines), contentType: contentTypeForPath(path) };
+		}
+		// version-level maven-metadata.xml: only SNAPSHOT versions have one (release versions answer 404, as upstream does)
+		if (!isSnapshot) throw notFound();
+		const xml = buildSnapshotVersionMetadataXml(support.groupId, target.artifactId, version, files);
+		if (target.checksumType) {
+			return { body: await checksumOfText(xml, target.checksumType), contentType: "text/plain; charset=utf-8" };
+		}
+		return { body: xml, contentType: contentTypeForPath(path) };
+	}
+
 	/**
 	 * group-index, group-metadata (+ checksums) and artifact-metadata (+ checksums) are generated.
-	 * Artifact directory listings and version-level maven-metadata.xml still come from the upstream / R2 object.
+	 * Artifact directory listings and version-level maven-metadata.xml still come from the upstream / R2 object
+	 * (merge and upstream); in r2 mode they are built from R2, see shouldGenerateListing.
 	 */
 	private generatedMetadataKind(
 		support: BridgeSupport,
@@ -527,13 +626,15 @@ export class RuntimeIo implements SupportIo {
 	private async r2ArtifactIds(support: BridgeSupport): Promise<string[]> {
 		const bucket = this.artifacts;
 		if (!bucket) return [];
-		return listArtifactIds(bucket, support.groupPath, listRootsFromConfig(this.config));
+		const ids = await listArtifactIds(bucket, support.groupPath, listRootsFromConfig(this.config));
+		return ids.filter((id) => !isRetiredArtifactId(id));
 	}
 
 	private async r2DirectoryEntries(support: BridgeSupport): Promise<DirectoryEntry[]> {
 		const bucket = this.artifacts;
 		if (!bucket) return [];
-		return listDirectoryEntries(bucket, support.groupPath, listRootsFromConfig(this.config));
+		const entries = await listDirectoryEntries(bucket, support.groupPath, listRootsFromConfig(this.config));
+		return entries.filter((e) => !isRetiredArtifactId(e.name));
 	}
 
 	private async upstreamText(support: BridgeSupport, rel: string): Promise<string | undefined> {
@@ -559,6 +660,7 @@ export class RuntimeIo implements SupportIo {
 		artifactId: string,
 		previous?: { body: string; contentType: string; generatedAt: string; fingerprint: string }
 	): Promise<UpstreamContent> {
+		if (isRetiredArtifactId(artifactId)) throw new BridgeError(`Upstream not found [${artifactId}]`, UPSTREAM_NOT_FOUND);
 		const versions = await this.unionArtifactVersions(support, artifactId);
 		if (!versions.length) throw new BridgeError(`Upstream not found [${artifactId}]`, UPSTREAM_NOT_FOUND);
 		const fingerprint = versionsFingerprint(versions);
@@ -592,7 +694,9 @@ export class RuntimeIo implements SupportIo {
 			const summarized = summarizeVersions(versions);
 			artifacts.push({ artifactId, latest: summarized.latest, release: summarized.release });
 		}
-		return artifacts.sort((a, b) => a.artifactId.localeCompare(b.artifactId));
+		return artifacts
+			.filter((a) => !isRetiredArtifactId(a.artifactId))
+			.sort((a, b) => a.artifactId.localeCompare(b.artifactId));
 	}
 
 	private async rebuildGroupMetadata(
@@ -619,7 +723,7 @@ export class RuntimeIo implements SupportIo {
 				if (!byName.has(entry.name)) byName.set(entry.name, entry);
 			}
 		}
-		return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+		return [...byName.values()].filter((e) => !isRetiredArtifactId(e.name)).sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	private async rebuildGroupIndex(
@@ -639,7 +743,7 @@ export class RuntimeIo implements SupportIo {
 
 	/** Rebuild one artifact's metadata and the group files (used by the R2 queue consumer). */
 	async rebuildAffectedMetadata(support: BridgeSupport, artifactIds: Iterable<string>): Promise<void> {
-		const unique = [...new Set([...artifactIds].filter((id) => id.length))];
+		const unique = [...new Set([...artifactIds].filter((id) => id.length && !isRetiredArtifactId(id)))];
 		for (const artifactId of unique) {
 			try {
 				await this.rebuildArtifactMetadata(support, artifactId);
@@ -683,4 +787,62 @@ export class RuntimeIo implements SupportIo {
 		}
 		for (const message of batch.messages) message.ack();
 	}
+}
+
+const CHECKSUM_FILE = /\.(md5|sha1|sha256|sha512)$/i;
+
+/**
+ * SNAPSHOT version-level maven-metadata.xml built from the files stored for that version.
+ * snapshotVersions lists every artifact file (checksum files are left out); <value> is the version
+ * directory name, as in the files the upstream publishes for SNAPSHOT builds.
+ */
+export function buildSnapshotVersionMetadataXml(
+	groupId: string,
+	artifactId: string,
+	version: string,
+	files: R2ObjectEntry[]
+): string {
+	const base = `${artifactId}-${version}`;
+	const entries: { classifier: string; extension: string; updated: Date | undefined }[] = [];
+	let newest: Date | undefined;
+	for (const f of files) {
+		if (CHECKSUM_FILE.test(f.name)) continue;
+		if (!f.name.toLowerCase().startsWith(base.toLowerCase())) continue;
+		const rest = f.name.slice(base.length);
+		let classifier = "";
+		let ext = "";
+		if (rest.startsWith(".")) ext = rest.slice(1);
+		else if (rest.startsWith("-")) {
+			const dot = rest.indexOf(".");
+			if (dot < 2) continue;
+			classifier = rest.slice(1, dot);
+			ext = rest.slice(dot + 1);
+		} else continue;
+		if (!ext.length || ext.includes(".")) continue;
+		entries.push({ classifier, extension: ext, updated: f.uploaded });
+		if (f.uploaded && (!newest || f.uploaded > newest)) newest = f.uploaded;
+	}
+	const ts = mavenTimestamp(newest ?? new Date());
+	const lines = [
+		'<?xml version="1.0" encoding="UTF-8"?>',
+		"<metadata>",
+		`  <groupId>${xmlEscape(groupId)}</groupId>`,
+		`  <artifactId>${xmlEscape(artifactId)}</artifactId>`,
+		`  <version>${xmlEscape(version)}</version>`,
+		"  <versioning>",
+		`    <lastUpdated>${ts}</lastUpdated>`,
+		"    <snapshotVersions>"
+	];
+	for (const e of entries) {
+		lines.push("      <snapshotVersion>");
+		if (e.classifier) lines.push(`        <classifier>${xmlEscape(e.classifier)}</classifier>`);
+		lines.push(
+			`        <extension>${xmlEscape(e.extension)}</extension>`,
+			`        <value>${xmlEscape(version)}</value>`,
+			`        <updated>${e.updated ? mavenTimestamp(e.updated) : ts}</updated>`,
+			"      </snapshotVersion>"
+		);
+	}
+	lines.push("    </snapshotVersions>", "  </versioning>", "</metadata>");
+	return lines.join("\n");
 }

@@ -211,7 +211,7 @@ describe("ForgeBox ids and metadata", () => {
 			"https://www.forgebox.io/rest/extension/provider/full/037A27FF-0B80-4CBA-B954BEBD790B460E?version=3%2E0%2E3"
 		);
 		expect(await s.getDownloadUrl("cfspreadsheet-extension", "3.0.5")).toBe(
-			"https://cdn.lucee.org/org/lucee/spreadsheet-extension/3.0.5/spreadsheet-extension-3.0.5.lex"
+			"https://maven.lucee-services.com/org/lucee/spreadsheet-extension/3.0.5/spreadsheet-extension-3.0.5.lex"
 		);
 		const xml = await s.buildArtifactMetadata("cfspreadsheet-extension");
 		expect(xml).toContain("<latest>3.0.5</latest>");

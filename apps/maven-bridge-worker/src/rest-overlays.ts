@@ -11,7 +11,7 @@ export interface RestVersionOverlay {
 	id: string;
 	name: string;
 	description?: string;
-	/** version -> download URL (usually the org.lucee CDN copy). */
+	/** version -> download URL (the org.lucee copy on maven.lucee-services.com). */
 	versions: Record<string, string>;
 }
 
@@ -23,8 +23,8 @@ export const REST_VERSION_OVERLAYS: RestVersionOverlay[] = [
 		name: "cfspreadsheet",
 		description: "A spreadsheet extension for Lucee 5",
 		versions: {
-			"3.0.4": "https://cdn.lucee.org/org/lucee/spreadsheet-extension/3.0.4/spreadsheet-extension-3.0.4.lex",
-			"3.0.5": "https://cdn.lucee.org/org/lucee/spreadsheet-extension/3.0.5/spreadsheet-extension-3.0.5.lex"
+			"3.0.4": "https://maven.lucee-services.com/org/lucee/spreadsheet-extension/3.0.4/spreadsheet-extension-3.0.4.lex",
+			"3.0.5": "https://maven.lucee-services.com/org/lucee/spreadsheet-extension/3.0.5/spreadsheet-extension-3.0.5.lex"
 		}
 	}
 ];
