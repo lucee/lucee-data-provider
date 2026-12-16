@@ -38,6 +38,8 @@ component {
 		application.servicesLoading       = false;
 		// in-memory request limits, used from the first request, before the other services are ready
 		application.floodControl          = new services.FloodControl();
+		// client IPs blocked by BLOCKED_IPS, parsed once here, see services.BlockedIps
+		application.blockedIps            = new services.BlockedIps( floodControl=application.floodControl );
 		// repeated bundle 404s per client IP and path, see services.NotFoundLimit
 		application.notFoundLimit         = new services.NotFoundLimit();
 		// the serialised listings, in memory (see services.InfoListingCache): the extension /info, and the core
@@ -129,6 +131,9 @@ component {
 	}
 
 	function onRequestStart() output=true {
+		// manually blocked client IPs (BLOCKED_IPS), before any other work
+		_rejectBlockedIp();
+
 		// Below the platform's request timeout (Cloud Run: 300s), so a request
 		// that runs too long ends with Lucee's own error, not a cut connection.
 		// Slow work (service load, meta and listing refreshes) runs in threads
@@ -177,6 +182,33 @@ component {
 				abort;
 			}
 		}
+	}
+
+	/**
+	 * 403 when the client IP is listed in BLOCKED_IPS, see services.BlockedIps.
+	 * Does nothing while BLOCKED_IPS is empty. An error in the check itself
+	 * never fails the request.
+	 */
+	private void function _rejectBlockedIp() {
+		var blocked = application.blockedIps ?: "";
+		if ( !IsObject( blocked ) ) {
+			return;
+		}
+
+		try {
+			if ( !blocked.isActive() || !blocked.isBlocked() ) {
+				return;
+			}
+		} catch ( any e ) {
+			SystemOutput( "BLOCKED_IPS error: #e.message#", true );
+			return;
+		}
+
+		content reset=true type="text/plain";
+		header statuscode=403 statustext="Forbidden";
+		header name="Cache-Control" value="no-store";
+		echo( "Forbidden" );
+		abort;
 	}
 
 	/**

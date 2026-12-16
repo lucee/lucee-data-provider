@@ -470,8 +470,20 @@ The counts live only in the instance's memory, are bounded by
 `FLOOD_CONTROL blocked ip=... path=...` is written once per block (not
 once per blocked request). Query strings are never logged.
 
-Defaults: 10 requests per 60 seconds, then a 300 second block.
+Defaults: 10 requests per 60 seconds, then a 3600 second block.
 `FLOOD_CONTROL_ENABLED=false` turns it off.
+
+### Blocked client IPs
+
+`BLOCKED_IPS` is a comma-separated list of client IPs that are answered
+with `403` before any other processing. IPv4 and IPv6 addresses are
+matched exactly, and IPv4 CIDR ranges (for example `192.0.2.0/24`) are
+supported too. The client IP is the one of the flood control. The list is
+read and parsed once when the application starts; empty by default, and
+then the check returns right away. It is set on the Cloud Run service as
+an env var; `cloudbuild.yaml` does not set env vars, and a deploy keeps
+the ones on the service. `/healthcheck/` and `/ready/` are separate
+applications and are not affected.
 
 ### Repeated bundle 404s
 
@@ -521,8 +533,9 @@ Run defaults):
 | `FLOOD_CONTROL_ENABLED` | `true`. In-memory request limits per client IP and path, see Flood control. `false` turns them off. |
 | `FLOOD_MAX_REQUESTS` | `10`. How many times one IP may ask for the same path in `FLOOD_WINDOW_SECONDS` before it is blocked. |
 | `FLOOD_WINDOW_SECONDS` | `60`. The window the request count is measured over. |
-| `FLOOD_BLOCK_SECONDS` | `300`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
+| `FLOOD_BLOCK_SECONDS` | `3600`. How long a blocked IP and path is answered with `429` and `Retry-After`. |
 | `FLOOD_MAX_ENTRIES` | `20000`. Most IP and path keys kept in memory on one instance. Expired keys are dropped; a new key past the cap is allowed and not stored. |
+| `BLOCKED_IPS` | empty. Comma-separated client IPs (or IPv4 CIDR ranges) answered with `403` before any other processing, see Blocked client IPs. |
 | `NOT_FOUND_LIMIT_ENABLED` | `true`. In-memory limit for repeated bundle 404s per client IP and path, see Repeated bundle 404s. `false` turns it off. |
 | `NOT_FOUND_LIMIT_MAX` | `3`. How many bundle 404s one IP may get for the same path in `NOT_FOUND_LIMIT_WINDOW_SECONDS`; the next one starts the block. |
 | `NOT_FOUND_LIMIT_WINDOW_SECONDS` | `3600`. The window the bundle 404s are counted over. |
