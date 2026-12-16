@@ -31,7 +31,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( ctl.isEnabled() ).toBeTrue();
 				expect( ctl.getMaxRequests() ).toBe( 10 );
 				expect( ctl.getWindowSeconds() ).toBe( 60 );
-				expect( ctl.getBlockSeconds() ).toBe( 300 );
+				expect( ctl.getBlockSeconds() ).toBe( 3600 );
 				expect( ctl.getMaxEntries() ).toBe( 20000 );
 			});
 
@@ -47,7 +47,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( ctl.isEnabled() ).toBeTrue();
 				expect( ctl.getMaxRequests() ).toBe( 10 );
 				expect( ctl.getWindowSeconds() ).toBe( 60 );
-				expect( ctl.getBlockSeconds() ).toBe( 300 );
+				expect( ctl.getBlockSeconds() ).toBe( 3600 );
 				expect( ctl.getMaxEntries() ).toBe( 20000 );
 			});
 
@@ -183,6 +183,73 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 					.toBe( "/rest/update/provider/download/a" );
 				expect( ctl.requestPath( scriptName="/rest/update/provider/download/a?webSecurityKey=secret", pathInfo="" ) )
 					.toBe( "/rest/update/provider/download/a" );
+			});
+
+			it( title="blocks for one hour by default, and Retry-After counts down during the block", body=function() {
+				var ctl = new services.FloodControl( enabled=true, maxRequests=10, windowSeconds=60, maxEntries=50 );
+				ctl.setNowMs( 1700000000000 );
+				var last = "";
+				for ( var i = 1; i <= 11; i++ ) {
+					last = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+				}
+				expect( last.allowed ).toBeFalse();
+				expect( last.retryAfter ).toBe( 3600 );
+
+				// still blocked after the old 300 second cooldown, and after the window
+				ctl.setNowMs( 1700000000000 + 300001 );
+				last = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+				expect( last.allowed ).toBeFalse();
+				expect( last.retryAfter ).toBe( 3300 );
+
+				ctl.setNowMs( 1700000000000 + 3599999 );
+				last = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+				expect( last.allowed ).toBeFalse();
+				expect( last.retryAfter ).toBe( 1 );
+
+				// other paths and other IPs are still served while it is blocked
+				expect( ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/b" ).allowed ).toBeTrue();
+				expect( ctl.check( ip="198.51.100.20", path="/rest/update/provider/download/a" ).allowed ).toBeTrue();
+
+				ctl.setNowMs( 1700000000000 + 3600001 );
+				last = ctl.check( ip="203.0.113.10", path="/rest/update/provider/download/a" );
+				expect( last.allowed ).toBeTrue();
+				expect( last.retryAfter ).toBe( 0 );
+			});
+
+			it( title="drops entries whose block has ended, so blocked keys do not pile up", body=function() {
+				var ctl = new services.FloodControl(
+					  enabled       = true
+					, maxRequests   = 10
+					, windowSeconds = 60
+					, blockSeconds  = 3600
+					, maxEntries    = 3
+				);
+				ctl.setNowMs( 1700000000000 );
+				for ( var k = 1; k <= 3; k++ ) {
+					for ( var i = 1; i <= 11; i++ ) {
+						ctl.check( ip="203.0.113.#k#", path="/a" );
+					}
+				}
+				expect( ctl.size() ).toBe( 3 );
+
+				// still blocked: kept
+				ctl.setNowMs( 1700000000000 + 1800000 );
+				expect( ctl.cleanup() ).toBe( 3 );
+
+				// block ended: dropped, and a new key is stored again
+				ctl.setNowMs( 1700000000000 + 3600001 );
+				expect( ctl.cleanup() ).toBe( 0 );
+				expect( ctl.check( ip="203.0.113.9", path="/a" ).allowed ).toBeTrue();
+				expect( ctl.size() ).toBe( 1 );
+
+				// a key whose block ended starts a fresh window: 10 allowed, the 11th blocked
+				var allowed = 0;
+				for ( var j = 1; j <= 11; j++ ) {
+					if ( ctl.check( ip="203.0.113.1", path="/a" ).allowed ) {
+						allowed++;
+					}
+				}
+				expect( allowed ).toBe( 10 );
 			});
 
 			it( title="drops expired keys and fails open for a new key when the map is at its cap", body=function() {

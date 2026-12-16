@@ -4,7 +4,7 @@
  * Counts requests per client IP and path (the query string is not part of
  * the key). When one key goes over FLOOD_MAX_REQUESTS in FLOOD_WINDOW_SECONDS,
  * further requests for that key are answered with 429 and Retry-After for
- * FLOOD_BLOCK_SECONDS. Other paths from the same IP are not affected.
+ * FLOOD_BLOCK_SECONDS (default one hour). Other paths from the same IP are not affected.
  *
  * The counts live in a bounded ConcurrentHashMap on this instance only and
  * are dropped when the instance stops. The common path is lock-free.
@@ -30,7 +30,7 @@ component {
 		variables.enabled        = _bool( _first( arguments.enabled,       env.FLOOD_CONTROL_ENABLED ?: "" ), true );
 		variables.maxRequests    = _positive( _first( arguments.maxRequests,   env.FLOOD_MAX_REQUESTS   ?: "" ), 10 );
 		variables.windowSeconds  = _positive( _first( arguments.windowSeconds, env.FLOOD_WINDOW_SECONDS ?: "" ), 60 );
-		variables.blockSeconds   = _positive( _first( arguments.blockSeconds,  env.FLOOD_BLOCK_SECONDS  ?: "" ), 300 );
+		variables.blockSeconds   = _positive( _first( arguments.blockSeconds,  env.FLOOD_BLOCK_SECONDS  ?: "" ), 3600 );
 		variables.maxEntries     = _positive( _first( arguments.maxEntries,    env.FLOOD_MAX_ENTRIES    ?: "" ), 20000 );
 		variables.windowMs       = variables.windowSeconds * 1000;
 		variables.blockMs        = variables.blockSeconds * 1000;
@@ -214,9 +214,11 @@ component {
 	}
 
 	private any function _entryFor( required string key, required numeric now ) {
+		// cleanup before the lookup, so an entry it drops is never handed out
+		// and then reset while the next request already created a new one
+		_maybeCleanup( arguments.now );
 		var entry = variables.entries.get( arguments.key );
 		if ( !IsNull( entry ) && IsStruct( entry ) ) {
-			_maybeCleanup( arguments.now );
 			return entry;
 		}
 
@@ -272,10 +274,15 @@ component {
 	}
 
 	private boolean function _isExpired( required any entry, required numeric now ) {
-		// keep an entry that is still blocked, or whose block just ended (the
-		// next request must reset the window on this same entry)
-		if ( arguments.entry.blockedUntil.get() > 0 ) {
+		var blockedUntil = arguments.entry.blockedUntil.get();
+		// keep an entry that is still blocked
+		if ( blockedUntil > arguments.now ) {
 			return false;
+		}
+		// a block that has ended: the next request starts a new entry with a
+		// fresh window, the same as the reset on the kept entry
+		if ( blockedUntil > 0 ) {
+			return true;
 		}
 
 		return ( arguments.now - arguments.entry.windowStart.get() ) >= variables.windowMs;
