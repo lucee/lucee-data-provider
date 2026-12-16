@@ -407,7 +407,15 @@ component {
 			, lexMaxBytes         = Val( server.system.environment.BUNDLE_LEX_MAX_MB ?: 100 ) * 1048576
 			, lexTimeout          = Val( server.system.environment.BUNDLE_LEX_TIMEOUT ?: 60 )
 			, notFoundSeconds     = Val( server.system.environment.BUNDLE_NOT_FOUND_CACHE_SECONDS ?: 600 )
+			, lookupSkip          = Trim( server.system.environment.BUNDLE_LOOKUP_SKIP ?: "" )
+			, lookupLog           = _envBoolean( "BUNDLE_LOOKUP_LOG", true )
 		);
+		if ( ArrayLen( bundleDownloadService.getUnknownSkipSteps() ) ) {
+			SystemOutput( "BUNDLE_LOOKUP_SKIP: ignoring unknown step(s) [#ArrayToList( bundleDownloadService.getUnknownSkipSteps() )#]; the steps that can be skipped are bucket, simple, raw, alias, rename, bundleCache, lex", true );
+		}
+		if ( ArrayLen( bundleDownloadService.getSkippedSteps() ) ) {
+			SystemOutput( "BUNDLE_LOOKUP_SKIP: skipping the bundle lookup step(s) [#ArrayToList( bundleDownloadService.getSkippedSteps() )#]", true );
+		}
 		extMetaReader.setBundleDownloadservice( bundleDownloadService );
 		_stepEnd( "bundle download service", t );
 

@@ -226,6 +226,29 @@ service account (metadata server, no key file). That account already writes to
 permission. Without a metadata server (a local run) the cache and the fallback
 are skipped (a `404` as before).
 
+### Bundle lookup log
+
+Each bundle lookup (one per `download/{bundleName}/{bundleVersion}` request) writes one single-line JSON record to
+stdout when it is done. `BUNDLE_LOOKUP_LOG=false` turns it off.
+
+```json
+{"event":"bundleLookup","bundle":"org.example.bundle","version":"1.0.0","hit":"none","ms":4120,"steps":{"cache":{"ms":0},"simple":{"ms":310},"raw":{"ms":2900},"rename":{"ms":850},"bundleCache":{"ms":12},"lex":{"ms":48}}}
+```
+
+- `hit`: the step that found the bundle (`bucket`, `simple`, `raw`, `alias`, `rename`, `bundleCache`, `lex`),
+  `cache` (answered from the in-memory lookup cache), `cache-miss` (a remembered 404) or `none` (not found, a new 404).
+- `ms`: the whole lookup. `steps`: only the steps that were run, in order, with their time in milliseconds.
+  `alias` and `rename` run the whole lookup again under another name; all of that counts in their own `ms`,
+  there are no extra lines or steps for it. The number of remote checks per step is not counted.
+- The record has no IP, header or other request data.
+
+To tune the lookup, let it run for a while and aggregate the lines (in Cloud Logging, filter on
+`jsonPayload.event="bundleLookup"`): look for steps with a high total time and no `hit`. Such a step can be
+switched off with `BUNDLE_LOOKUP_SKIP`, e.g. `BUNDLE_LOOKUP_SKIP=rename,lex`. A skipped step is skipped in the
+nested alias and rename lookups too. `bundleCache` is the lookup of a jar that an earlier `.lex` unpack put into
+the bundle cache; the `lex` step reads that cache as well after it has unpacked an extension. The default
+(empty) runs every step. A bundle that only a skipped step can find answers `404`.
+
 ## Local
 
 From this directory:
@@ -530,6 +553,8 @@ Run defaults):
 | `BUNDLE_LEX_MAX_MB` | `100`. Largest `.lex` that is downloaded for it |
 | `BUNDLE_LEX_TIMEOUT` | `60`. Download timeout of a `.lex` in seconds |
 | `BUNDLE_NOT_FOUND_CACHE_SECONDS` | `600`. How long a bundle download that was not found is remembered per instance (no new lookup until then). `0`: not remembered |
+| `BUNDLE_LOOKUP_LOG` | `true`. One JSON line per bundle download lookup (`"event":"bundleLookup"`) with the step that found the bundle and the time of each step, see Bundle lookup log. `false` turns it off |
+| `BUNDLE_LOOKUP_SKIP` | empty (all steps run). Comma separated steps of the bundle lookup that are not run: `bucket`, `simple`, `raw`, `alias`, `rename`, `bundleCache`, `lex` (case insensitive). `cache` cannot be skipped, an unknown name is ignored with one warning at startup. See Bundle lookup log |
 
 Jira changelogs are read from the public Jira Cloud API and cached under
 `CACHE_DIR/jira/` (default `/download/provider/jira/`); no Jira token is required. The live Jira fetch runs in the background after the provider is ready and never blocks startup.

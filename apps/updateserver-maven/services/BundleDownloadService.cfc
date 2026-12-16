@@ -21,7 +21,15 @@ component accessors=true {
 	// after a miss (e.g. with the "Upload Maven jar" workflow) is found once this has passed.
 	property name="notFoundSeconds"     type="numeric" default=600;
 
+	// comma separated steps of findBundle() that are not run (BUNDLE_LOOKUP_SKIP): bucket, simple, raw, alias, rename,
+	// bundleCache, lex. Case insensitive, "cache" cannot be skipped, an unknown name is ignored. Empty: all steps run.
+	property name="lookupSkip"          type="string" default="";
+	// one JSON line per lookup with the step that found the bundle and the time of every step (BUNDLE_LOOKUP_LOG)
+	property name="lookupLog"           type="boolean" default=true;
+
 	variables._lookupCache = {};
+	// the last lookup record, see getLastLookup()
+	variables._lastLookup  = {};
 	// the .lex files this instance has unpacked into the bundle cache: url > true
 	variables._lexDone     = {};
 	// jars of each unpacked .lex: url > [ { bundleName, bundleVersion } ]
@@ -39,53 +47,93 @@ component accessors=true {
 	/**
 	 * Attempt to locate an osgi bundle file
 	 * by looking up various locations
+	 *
+	 * Every outer lookup (searchName == bundleName) is timed per step and ends in one JSON line (see
+	 * _recordLookup(), BUNDLE_LOOKUP_LOG), and the steps in lookupSkip (BUNDLE_LOOKUP_SKIP) are not run.
 	 */
 	public struct function findBundle( required string bundleName, required string bundleVersion, string searchName=arguments.bundleName ) {
-		// Get it from cache (eventually everything will end up here)
-		var bundleInfo = _cacheLookup( argumentCollection=arguments );
+		var trace = _newTrace();
+		var info  = _findBundle( trace=trace, bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, searchName=arguments.searchName );
+
+		if ( arguments.searchName == arguments.bundleName ) {
+			_recordLookup( trace, arguments.bundleName, arguments.bundleVersion );
+		}
+		return info;
+	}
+
+	/**
+	 * The steps of the lookup, in this order: cache, bucket, simple, raw, alias, rename, bundleCache, lex.
+	 * The recursive calls (alias, rename) get a trace of their own that nobody reads, so their time and steps
+	 * count for the outer step (alias or rename) only.
+	 */
+	private struct function _findBundle( required struct trace, required string bundleName, required string bundleVersion, required string searchName ) {
+		var t = getTickCount();
+
+		// Get it from cache (eventually everything will end up here), never skipped
+		var bundleInfo = _cacheLookup( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion );
+		_stepDone( arguments.trace, "cache", t );
 
 		if ( StructCount( bundleInfo ) ) {
-			return bundleInfo;
+			return _hit( arguments.trace, ( Len( bundleInfo.url ?: "" ) || Len( bundleInfo.cacheObject ?: "" ) ) ? "cache" : "cache-miss", bundleInfo );
 		}
 
 		// Get it from bundles s3 bucket directly (not in the Maven only mode, there is no bucket)
-		var bundleUrl = _hasBucket() ? _searchBundleBucket( argumentCollection=arguments, bundleName=arguments.searchName ) : "";
-		if ( Len( Trim( bundleUrl ) ) ) {
-			return _saveToCache( argumentCollection=arguments, bundleUrl=bundleUrl, cacheExpires="never" );
+		var bundleUrl = "";
+		if ( _hasBucket() && !_isSkipped( "bucket" ) ) {
+			t = getTickCount();
+			bundleUrl = _searchBundleBucket( bundleName=arguments.searchName, bundleVersion=arguments.bundleVersion );
+			_stepDone( arguments.trace, "bucket", t );
+			if ( Len( Trim( bundleUrl ) ) ) {
+				return _hit( arguments.trace, "bucket", _saveToCache( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, bundleUrl=bundleUrl, cacheExpires="never" ) );
+			}
 		}
 
 
 		// Simple maven match
-		bundleUrl = getMavenMatcher().findBundleUrl( argumentCollection=arguments, bundleName=arguments.searchName );
-		if ( Len( Trim( bundleUrl ) ) && !_isLex( bundleUrl ) ) {
-			var cacheExpiry = arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never";
+		if ( !_isSkipped( "simple" ) ) {
+			t = getTickCount();
+			bundleUrl = getMavenMatcher().findBundleUrl( bundleName=arguments.searchName, bundleVersion=arguments.bundleVersion );
+			_stepDone( arguments.trace, "simple", t );
+			if ( Len( Trim( bundleUrl ) ) && !_isLex( bundleUrl ) ) {
+				var cacheExpiry = arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never";
 
-			return _saveToCache( argumentCollection=arguments, bundleUrl=bundleUrl, cacheExpires=cacheExpiry );
+				return _hit( arguments.trace, "simple", _saveToCache( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, bundleUrl=bundleUrl, cacheExpires=cacheExpiry ) );
+			}
 		}
 
 		// Fuller maven search (jars only). A jar that is published as org.lucee:<Bundle-SymbolicName>:<Bundle-Version>
 		// (the "Upload Maven jar" workflow of lucee/Lucee) is found on maven.lucee-services.com. A jar that is only
 		// inside an extension .lex is found by the .lex fallback below (bundle cache).
-		bundleUrl = getMavenMatcher().findBundleUrl( argumentCollection=arguments, bundleName=arguments.searchName, rawSearch=true );
-		if ( Len( Trim( bundleUrl ) ) && !_isLex( bundleUrl ) ) {
-			return _saveToCache( argumentCollection=arguments, bundleUrl=bundleUrl, cacheExpires=( arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never" ) );
+		if ( !_isSkipped( "raw" ) ) {
+			t = getTickCount();
+			bundleUrl = getMavenMatcher().findBundleUrl( bundleName=arguments.searchName, bundleVersion=arguments.bundleVersion, rawSearch=true );
+			_stepDone( arguments.trace, "raw", t );
+			if ( Len( Trim( bundleUrl ) ) && !_isLex( bundleUrl ) ) {
+				return _hit( arguments.trace, "raw", _saveToCache( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, bundleUrl=bundleUrl, cacheExpires=( arguments.bundleVersion == "latest" ? DateAdd( 'h', 1, Now() ) : "never" ) ) );
+			}
 		}
 
 		// known Bundle-SymbolicName synonyms (image.extension is published as org.lucee.image.extension).
 		// Try these before replacing "-" and ".", because a miss on that rename is cached under the
 		// original bundle name and would otherwise hide a synonym that is on Maven.
-		if ( arguments.searchName == arguments.bundleName ) {
-			for ( var aliasName in _bundleAliases( arguments.bundleName ) ) {
-				var aliased = findBundle( argumentCollection=arguments, searchName=aliasName );
-				if ( Len( aliased.url ?: "" ) || Len( aliased.cacheObject ?: "" ) ) {
-					return aliased;
+		if ( arguments.searchName == arguments.bundleName && !_isSkipped( "alias" ) ) {
+			var aliasNames = _bundleAliases( arguments.bundleName );
+			if ( ArrayLen( aliasNames ) ) {
+				t = getTickCount();
+				for ( var aliasName in aliasNames ) {
+					var aliased = _findBundle( trace=_newTrace(), bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, searchName=aliasName );
+					if ( Len( aliased.url ?: "" ) || Len( aliased.cacheObject ?: "" ) ) {
+						_stepDone( arguments.trace, "alias", t );
+						return _hit( arguments.trace, "alias", aliased );
+					}
 				}
+				_stepDone( arguments.trace, "alias", t );
 			}
 		}
 
 		// If we haven't already, try replacing - and .
 		// e.g. "org-my-package" > "org.my.package" and vice versa
-		if ( arguments.searchName == arguments.bundleName ) {
+		if ( arguments.searchName == arguments.bundleName && !_isSkipped( "rename" ) ) {
 			var newSearchName = "";
 
 			if ( arguments.bundleName contains "-" ) {
@@ -95,9 +143,11 @@ component accessors=true {
 			}
 
 			if ( Len( newSearchName ) ) {
-				var renamed = findBundle( argumentCollection=arguments, searchName=newSearchName );
+				t = getTickCount();
+				var renamed = _findBundle( trace=_newTrace(), bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, searchName=newSearchName );
+				_stepDone( arguments.trace, "rename", t );
 				if ( Len( renamed.url ?: "" ) || Len( renamed.cacheObject ?: "" ) ) {
-					return renamed;
+					return _hit( arguments.trace, "rename", renamed );
 				}
 			}
 		}
@@ -105,23 +155,118 @@ component accessors=true {
 		// Not on a Maven repository (the outer call only, after the renamed search): the jar extracted from an
 		// extension .lex earlier, kept in the bundle cache (Cloud Storage), or else unpack the .lex now
 		if ( arguments.searchName == arguments.bundleName ) {
-			var fromCache = _fromBundleCache( arguments.bundleName, arguments.bundleVersion );
-			if ( StructCount( fromCache ) ) {
-				return fromCache;
+			if ( !_isSkipped( "bundleCache" ) ) {
+				t = getTickCount();
+				var fromCache = _fromBundleCache( arguments.bundleName, arguments.bundleVersion );
+				_stepDone( arguments.trace, "bundleCache", t );
+				if ( StructCount( fromCache ) ) {
+					return _hit( arguments.trace, "bundleCache", fromCache );
+				}
 			}
-			var fromLex = _fromLex( arguments.bundleName, arguments.bundleVersion );
-			if ( StructCount( fromLex ) ) {
-				return fromLex;
+			if ( !_isSkipped( "lex" ) ) {
+				t = getTickCount();
+				var fromLex = _fromLex( arguments.bundleName, arguments.bundleVersion );
+				_stepDone( arguments.trace, "lex", t );
+				if ( StructCount( fromLex ) ) {
+					return _hit( arguments.trace, "lex", fromLex );
+				}
 			}
 		}
 
 		// Really not found: remember it for notFoundSeconds, to avoid repeated 404 lookups which have to go
 		// through all the hoops to get here. Kept short, the jar can be published right after a miss.
-		var notFound = _createBundleInfo( argumentCollection=arguments, bundleUrl="", cacheExpires=DateAdd( 's', Max( getNotFoundSeconds(), 0 ), Now() ) );
+		var notFound = _createBundleInfo( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, bundleUrl="", cacheExpires=DateAdd( 's', Max( getNotFoundSeconds(), 0 ), Now() ) );
 		if ( getNotFoundSeconds() <= 0 ) {
-			return notFound;
+			return _hit( arguments.trace, "none", notFound );
 		}
-		return _saveToCache( argumentCollection=arguments, bundleUrl="", cacheExpires=notFound.cacheExpires );
+		return _hit( arguments.trace, "none", _saveToCache( bundleName=arguments.bundleName, bundleVersion=arguments.bundleVersion, bundleUrl="", cacheExpires=notFound.cacheExpires ) );
+	}
+
+// LOOKUP STEP LOG AND SKIP LIST
+
+	/**
+	 * The record of the last outer lookup this instance finished (the JSON line, as a struct), {} before the first one.
+	 * Under load it is whichever lookup finished last; meant for tests and diagnostics, the log line is the data.
+	 */
+	public struct function getLastLookup() {
+		return variables._lastLookup;
+	}
+
+	/**
+	 * The names in lookupSkip that are no skippable step (ignored, Application.cfc warns about them once at startup).
+	 */
+	public array function getUnknownSkipSteps() {
+		return _parseSkip( getLookupSkip() ).unknown;
+	}
+
+	/**
+	 * The steps lookupSkip skips, with the canonical spelling.
+	 */
+	public array function getSkippedSteps() {
+		return StructKeyArray( _parseSkip( getLookupSkip() ).steps );
+	}
+
+	// the skippable steps, in lookup order ("cache" is not one of them)
+	private array function _skippableSteps() {
+		return [ "bucket", "simple", "raw", "alias", "rename", "bundleCache", "lex" ];
+	}
+
+	// "Lex, ALIAS , nope" > { steps: { lex: true, alias: true }, unknown: [ "nope" ] }. Parsed again only when the list changes.
+	private struct function _parseSkip( required string list ) {
+		if ( !StructKeyExists( variables, "_skipParsed" ) || variables._skipParsed.list != arguments.list ) {
+			var canonical = {};
+			for ( var step in _skippableSteps() ) {
+				canonical[ LCase( step ) ] = step;
+			}
+			var parsed = { "list": arguments.list, "steps": {}, "unknown": [] };
+			for ( var name in ListToArray( arguments.list, "," ) ) {
+				name = Trim( name );
+				if ( !Len( name ) ) {
+					continue;
+				}
+				if ( StructKeyExists( canonical, LCase( name ) ) ) {
+					parsed.steps[ canonical[ LCase( name ) ] ] = true;
+				} else if ( !ArrayFindNoCase( parsed.unknown, name ) ) {
+					ArrayAppend( parsed.unknown, name );
+				}
+			}
+			variables._skipParsed = parsed;
+		}
+		return variables._skipParsed;
+	}
+
+	private boolean function _isSkipped( required string step ) {
+		var list = getLookupSkip();
+		return Len( list ) > 0 && StructKeyExists( _parseSkip( list ).steps, arguments.step );
+	}
+
+	private struct function _newTrace() {
+		return { "start": getTickCount(), "hit": "", "steps": StructNew( "ordered" ) };
+	}
+
+	private void function _stepDone( required struct trace, required string step, required numeric startTick ) {
+		arguments.trace.steps[ arguments.step ] = { "ms": getTickCount() - arguments.startTick };
+	}
+
+	private struct function _hit( required struct trace, required string step, required struct info ) {
+		arguments.trace.hit = arguments.step;
+		return arguments.info;
+	}
+
+	// remote checks per step are not counted: the matcher is shared by all requests, a counter in it would mix them up
+	private void function _recordLookup( required struct trace, required string bundleName, required string bundleVersion ) {
+		var rec = StructNew( "ordered" );
+		rec[ "event" ]   = "bundleLookup";
+		rec[ "bundle" ]  = Left( arguments.bundleName, 200 );
+		rec[ "version" ] = Left( arguments.bundleVersion, 100 );
+		rec[ "hit" ]     = Len( arguments.trace.hit ) ? arguments.trace.hit : "none";
+		rec[ "ms" ]      = getTickCount() - arguments.trace.start;
+		rec[ "steps" ]   = arguments.trace.steps;
+		variables._lastLookup = rec;
+
+		if ( getLookupLog() ) {
+			SystemOutput( SerializeJson( rec ), true );
+		}
 	}
 
 	/**
