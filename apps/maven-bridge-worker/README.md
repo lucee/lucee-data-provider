@@ -64,8 +64,15 @@ the other hostnames keep the plain redirects.
 `METADATA_SOURCE` controls where `org.lucee` artifact and group `maven-metadata.xml` files and the
 `/org/lucee/` index come from (see [Generated metadata](#generated-metadata)). Other listings
 (per-artifact and per-version `index.html`, version-level `maven-metadata.xml`) are still read from
-the upstream first; a copy in R2 is only used when the upstream does not have the file or cannot be
-reached.
+the upstream first when `METADATA_SOURCE` is `upstream` or `merge`; a copy in R2 is only used when the
+upstream does not have the file or cannot be reached. With `METADATA_SOURCE = "r2"` they are built
+from the objects in R2 instead: the artifact listing lists the version directories in R2, the version
+listing lists the files stored for that version, and the version-level `maven-metadata.xml` (+
+checksums) of a SNAPSHOT version lists those files as `snapshotVersions` (release versions answer 404,
+as the upstream does).
+
+`mcp-extension` is retired: it is left out of the generated group metadata and `/org/lucee/` index, and
+every request below `org/lucee/mcp-extension/` answers 404 without an upstream fetch.
 
 Object keys use the Maven layout of the upstream, so a copy of `cdn.lucee.org` can be used as is:
 

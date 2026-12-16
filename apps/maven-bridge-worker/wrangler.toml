@@ -47,7 +47,7 @@ METADATA_CACHE_TTL_MINUTES = "5"
 #   upstream = fetch from the configured upstream (previous behaviour)
 #   merge    = generate from R2 listings, unioned with the upstream file (default until the S3 history has been copied into R2)
 #   r2       = generate from R2 listings only (use this after the one-off copy)
-METADATA_SOURCE = "merge"
+METADATA_SOURCE = "r2"
 # how long a generated metadata file is reused from KV; the hourly cron also rebuilds everything
 METADATA_GENERATE_TTL_MINUTES = "60"
 TIMEOUT = "300"

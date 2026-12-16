@@ -5,7 +5,7 @@ import type { BridgeConfig } from "./config";
 import { isUpstreamNotFound } from "./errors";
 import { fetchAndFill, fillOnly, isImmutableArtifact, isStorableFile, serveFromR2, type FillOptions } from "./r2";
 import type { BridgeRegistry } from "./registry";
-import { USER_AGENT } from "./store";
+import { isRetiredArtifactId, USER_AGENT } from "./store";
 import { renderListingPage } from "./chrome";
 import { toPublicOriginUrl, type UpstreamFetcher } from "./s3-upstream";
 import type { BridgeSupport, ParsedPath, ParsedType } from "./support";
@@ -64,6 +64,10 @@ export async function invokePath(ctx: ProxyContext, cleanPath: string): Promise<
 
 	const support = resolved.support;
 	const parsed = resolved.parsed;
+	// retired artifacts (mcp-extension): clean 404, never fetched from the upstream
+	if (support.hasUpstream() && isRetiredArtifactId(parsed.artifactId)) {
+		return textResponse(404, TEXT, "Not found");
+	}
 	try {
 		if (support.hasUpstream() && UPSTREAM_CONTENT_TYPES.includes(parsed.type)) {
 			return await upstreamContentResponse(support, parsed);

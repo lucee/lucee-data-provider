@@ -81,6 +81,41 @@ export async function listDirectoryEntries(
 	return (await listArtifactIds(bucket, groupPath, roots)).map((name) => ({ name }));
 }
 
+export interface R2ObjectEntry {
+	name: string;
+	uploaded?: Date;
+}
+
+/**
+ * Files stored directly in a version directory (org/lucee/<artifact>/<version>/), from the release
+ * tree and, for SNAPSHOT versions, the SNAPSHOT tree. Sub-directories and metadata files are ignored.
+ */
+export async function listVersionFiles(
+	bucket: R2Bucket,
+	groupPath: string,
+	artifactId: string,
+	version: string,
+	roots: R2ListRoots
+): Promise<R2ObjectEntry[]> {
+	const byName = new Map<string, R2ObjectEntry>();
+	for (const root of mavenLayoutPrefixes(groupPath, roots)) {
+		const prefix = `${root}${artifactId}/${version}/`;
+		let cursor: string | undefined;
+		do {
+			const page = await bucket.list({ prefix, delimiter: "/", cursor, limit: 1000, include: ["httpMetadata"] });
+			for (const obj of page.objects ?? []) {
+				const name = obj.key.slice(prefix.length);
+				if (!name || name.includes("/")) continue;
+				const lower = name.toLowerCase();
+				if (lower.startsWith("maven-metadata") || lower === "index.html") continue;
+				if (!byName.has(name)) byName.set(name, { name, uploaded: obj.uploaded });
+			}
+			cursor = page.truncated ? page.cursor : undefined;
+		} while (cursor);
+	}
+	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /**
  * Parse an R2 object key into a Maven artifact the metadata generator cares about.
  * Metadata files and objects outside the group layout are ignored (so a notification
