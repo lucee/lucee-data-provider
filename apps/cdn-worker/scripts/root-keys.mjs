@@ -24,12 +24,12 @@ export function isSnapshot(key) {
 /**
  * @param {string} key bucket key (root file or express-templates/...)
  * @param {{ snapshotPrefix?: string, snapshots?: "keep" | "expire" | "skip" }} [options]
- *   snapshots: "keep" (default) copies SNAPSHOT files to their plain key, which the worker reads and the
- *   bucket's lifecycle rule does not expire; "expire" copies them below snapshotPrefix like a fill on miss;
- *   "skip" leaves them out.
+ *   snapshots: "expire" (default) copies SNAPSHOT files below snapshotPrefix like a fill on miss, so the
+ *   bucket's lifecycle rule expires them; "keep" copies them to their plain key, which the worker reads too
+ *   and which never expires; "skip" leaves them out.
  * @returns {{ skip?: string, destKey: string, readKeys: string[], storable: boolean }}
  */
-export function planRootKey(key, { snapshotPrefix = "snapshots/", snapshots = "keep" } = {}) {
+export function planRootKey(key, { snapshotPrefix = "snapshots/", snapshots = "expire" } = {}) {
 	if (!key.length || key.endsWith("/")) return { skip: "folder", destKey: key, readKeys: [], storable: false };
 	if (key.startsWith("artifacts/")) return { skip: "redirected", destKey: key, readKeys: [], storable: false };
 	if (key.startsWith(snapshotPrefix) || key.startsWith("_lucee-cdn/")) return { skip: "reserved", destKey: key, readKeys: [], storable: false };

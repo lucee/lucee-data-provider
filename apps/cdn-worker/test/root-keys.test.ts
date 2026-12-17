@@ -35,7 +35,7 @@ const KEYS = [
 describe("key plan of the root copy agrees with the worker", () => {
 	it.each(KEYS)("%s", (key) => {
 		const worker = planFor(key, "snapshots/");
-		const copy = planRootKey(key, { snapshotPrefix: "snapshots/", snapshots: "expire" });
+		const copy = planRootKey(key, { snapshotPrefix: "snapshots/" });
 		expect(copy.skip).toBeUndefined();
 		expect(copy.storable).toBe(worker.storable);
 		if (worker.storable) {
@@ -47,7 +47,7 @@ describe("key plan of the root copy agrees with the worker", () => {
 			expect(copy.readKeys).toEqual([key]);
 		}
 		// with "keep" the copy goes to a key the worker reads too, outside the expiring prefix
-		const kept = planRootKey(key, { snapshotPrefix: "snapshots/" });
+		const kept = planRootKey(key, { snapshotPrefix: "snapshots/", snapshots: "keep" });
 		expect(worker.storable ? worker.readKeys : [key]).toContain(kept.destKey);
 		expect(kept.destKey.startsWith("snapshots/")).toBe(false);
 	});
