@@ -34,4 +34,14 @@ export interface Env {
 	NEGATIVE_CACHE_TTL_MINUTES?: string;
 	/** Minutes files that can change (maven-metadata.xml, robots.txt, ...) are cached. Default 5. */
 	PASSTHROUGH_CACHE_TTL_MINUTES?: string;
+	/**
+	 * "true" (default): what R2 does not have is read from the S3 bucket (S3_UPSTREAM_* / CDN_UPSTREAM_URL) and,
+	 * for files, stored in R2. "false": R2 and the Maven bridge only; a miss answers like the bucket (404 NoSuchKey).
+	 */
+	S3_FALLBACK?: string;
+	/**
+	 * Maven bridge that generates org/lucee maven-metadata.xml (+ checksums) and the directory listings from R2.
+	 * Default "https://maven.lucee-services.com/"; empty = not used (those files then come from S3 only).
+	 */
+	MAVEN_BRIDGE_URL?: string;
 }

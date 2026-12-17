@@ -30,6 +30,10 @@ S3_UPSTREAM_REGION = "eu-west-1"
 # HTTP origin with the same bucket behind it, asked when the signed S3 read fails (or has no secrets)
 CDN_UPSTREAM_URL = "https://cdn-s3.lucee.org/"
 R2_FILL_ON_MISS = "true"
+# "false": answer from R2 (and the Maven bridge) only, never ask S3; an R2 miss is a 404
+S3_FALLBACK = "true"
+# generates org/lucee maven-metadata.xml (+ checksums) and directory listings from R2
+MAVEN_BRIDGE_URL = "https://maven.lucee-services.com/"
 # must match R2_SNAPSHOT_PREFIX of the Maven bridge (the bucket's lifecycle rule expires this prefix)
 R2_SNAPSHOT_PREFIX = "snapshots/"
 R2_FILL_STREAM_MAX_MB = "32"

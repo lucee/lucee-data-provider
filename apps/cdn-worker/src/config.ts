@@ -14,7 +14,14 @@ export interface CdnConfig {
 	githubReleasesUrl: string;
 	negativeTtlSeconds: number;
 	passthroughTtlSeconds: number;
+	/** true: R2 misses (files, robots.txt, the bucket listing, metadata the bridge does not have) are read from the S3 bucket */
+	s3Fallback: boolean;
+	/** Maven bridge (maven.lucee-services.com) that generates org/lucee maven-metadata.xml and listings from R2; "" = not used */
+	mavenBridgeUrl: string;
 }
+
+/** R2 key of the copy of the bucket listing at "/" (written by scripts/copy-root-to-r2.mjs) */
+export const ROOT_LISTING_KEY = "_lucee-cdn/root-listing.xml";
 
 /** hostnames that will point at this worker; never usable as its upstream */
 export const ALWAYS_SERVED_HOSTS = ["cdn.lucee.org"];
@@ -54,6 +61,12 @@ export function loadConfig(env: Env, requestHost?: string): CdnConfig {
 		console.error(`lucee-cdn CDN_UPSTREAM_URL [${cdnUpstreamUrl}] points at a hostname this worker serves, the HTTP fallback is off`);
 		cdnUpstreamUrl = "";
 	}
+	const rawBridge = (env.MAVEN_BRIDGE_URL ?? "https://maven.lucee-services.com/").trim();
+	let mavenBridgeUrl = rawBridge.length ? withSlash(rawBridge) : "";
+	if (mavenBridgeUrl.length && !isUsableUpstream(mavenBridgeUrl, servedHosts, requestHost)) {
+		console.error("lucee-cdn MAVEN_BRIDGE_URL [" + mavenBridgeUrl + "] points at a hostname this worker serves, the bridge is not used");
+		mavenBridgeUrl = "";
+	}
 	return {
 		s3: {
 			bucket: (env.S3_UPSTREAM_BUCKET ?? "").trim() || "lucee-downloads",
@@ -71,6 +84,8 @@ export function loadConfig(env: Env, requestHost?: string): CdnConfig {
 		mavenCentralUrl: withSlash((env.MAVEN_CENTRAL_URL ?? "").trim() || "https://repo1.maven.org/maven2/"),
 		githubReleasesUrl: withSlash((env.GITHUB_RELEASES_URL ?? "").trim() || "https://github.com/lucee/Lucee/releases/download/"),
 		negativeTtlSeconds: num(env.NEGATIVE_CACHE_TTL_MINUTES, 5) * 60,
-		passthroughTtlSeconds: num(env.PASSTHROUGH_CACHE_TTL_MINUTES, 5) * 60
+		passthroughTtlSeconds: num(env.PASSTHROUGH_CACHE_TTL_MINUTES, 5) * 60,
+		s3Fallback: (env.S3_FALLBACK ?? "true").trim().toLowerCase() !== "false",
+		mavenBridgeUrl
 	};
 }
