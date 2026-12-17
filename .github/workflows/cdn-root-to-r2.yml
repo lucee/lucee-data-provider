@@ -15,11 +15,11 @@ on:
         type: boolean
         default: true
       snapshots:
-        description: 'SNAPSHOT files: expire (below snapshots/, like a fill on miss), keep (plain key, never expires), skip'
+        description: 'SNAPSHOT files: skip (not copied), expire (below snapshots/, like a fill on miss), keep (plain key, never expires)'
         required: false
         type: choice
-        options: [expire, keep, skip]
-        default: expire
+        options: [skip, expire, keep]
+        default: skip
       concurrency:
         description: 'Parallel copies'
         required: false

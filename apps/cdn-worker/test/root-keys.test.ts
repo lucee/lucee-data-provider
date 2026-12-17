@@ -35,7 +35,7 @@ const KEYS = [
 describe("key plan of the root copy agrees with the worker", () => {
 	it.each(KEYS)("%s", (key) => {
 		const worker = planFor(key, "snapshots/");
-		const copy = planRootKey(key, { snapshotPrefix: "snapshots/" });
+		const copy = planRootKey(key, { snapshotPrefix: "snapshots/", snapshots: "expire" });
 		expect(copy.skip).toBeUndefined();
 		expect(copy.storable).toBe(worker.storable);
 		if (worker.storable) {
@@ -67,5 +67,13 @@ describe("key plan of the root copy agrees with the worker", () => {
 		expect(categoryOf("lucee-light-6.2.0.321.jar")).toBe("light/zero jars");
 		expect(categoryOf("6.2.0.321.lco.md5")).toBe("checksums");
 		expect(categoryOf("express-templates/a.zip")).toBe("express-templates");
+	});
+});
+
+describe("SNAPSHOT files", () => {
+	it("are left out by default", () => {
+		expect(planRootKey("lucee-light-7.1.4.1-SNAPSHOT.jar").skip).toBe("snapshot");
+		expect(planRootKey("7.1.4.1-SNAPSHOT.lco", { snapshots: "expire" }).destKey).toBe("snapshots/org/lucee/lucee/7.1.4.1-SNAPSHOT/lucee-7.1.4.1-SNAPSHOT.lco");
+		expect(planRootKey("6.2.0.321.lco").skip).toBeUndefined();
 	});
 });

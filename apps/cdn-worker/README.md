@@ -113,9 +113,10 @@ node --experimental-strip-types scripts/copy-root-to-r2.mjs          # dry run (
 node --experimental-strip-types scripts/copy-root-to-r2.mjs --copy   # R2_* credentials in the environment
 ```
 
-SNAPSHOT files are copied below `snapshots/` by default (`ROOT_SNAPSHOTS=expire`), like a fill on miss, so
-the lifecycle rule of `snapshots/` expires them; `keep` copies them to their plain key, which the worker reads
-too and which never expires; `skip` leaves them out.
+SNAPSHOT files are not copied by default (`ROOT_SNAPSHOTS=skip`); `expire` copies them below `snapshots/`, like a
+fill on miss, where the lifecycle rule expires them; `keep` copies them to their plain key, which the worker
+reads too and which never expires. A file is copied only when none of the R2 keys the worker reads it from
+(its Maven-layout key, the SNAPSHOT prefix, the flat key) exists yet.
 
 ## Development
 

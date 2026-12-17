@@ -18,7 +18,7 @@
 //   R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
 //       required for --copy; in a dry run without them R2 is not checked (everything is listed as "copy")
 //   R2_SNAPSHOT_PREFIX (snapshots/)
-//   ROOT_SNAPSHOTS     expire (default) | keep | skip   see planRootKey() in root-keys.mjs
+//   ROOT_SNAPSHOTS     skip (default) | expire | keep   see planRootKey() in root-keys.mjs
 //   COPY_CONCURRENCY   default 8
 //   COPY_REPORT        optional path of a JSON report
 //   GITHUB_STEP_SUMMARY  set by GitHub Actions: the summary table is appended
@@ -34,7 +34,7 @@ const argv = process.argv.slice(2);
 const env = (name, fallback = "") => (process.env[name] ?? fallback).trim();
 const COPY = argv.includes("--copy") || env("DRY_RUN").toLowerCase() === "false";
 const CONCURRENCY = Math.max(1, Number(env("COPY_CONCURRENCY", "8")) || 8);
-const SNAPSHOTS = env("ROOT_SNAPSHOTS", "expire");
+const SNAPSHOTS = env("ROOT_SNAPSHOTS", "skip");
 const PREFIXES = ["", "express-templates/"];
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
