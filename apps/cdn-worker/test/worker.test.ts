@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config";
 import { planFor } from "../src/keys";
 import { ruleFor } from "../src/rules";
+import { ROOT_LISTING_KEY } from "../src/config";
+import { bridgePathFor } from "../src/index";
 import { CENTRAL, GITHUB, NO_CACHE, ORIGIN, S3, SECRETS, bindings, call, calls, mockFetch, requests, resetState } from "./helpers";
 
 const S3_ON = { ...SECRETS, ...NO_CACHE } as const;
@@ -256,7 +258,7 @@ describe("R2 miss", () => {
 });
 
 describe("files that can change", () => {
-	it("passes maven-metadata.xml through and never stores it", async () => {
+	it("maven-metadata.xml the bridge does not have comes from S3 and is never stored", async () => {
 		mockFetch({ [`${S3}org/lucee/lucee/maven-metadata.xml`]: s3Object("<metadata/>", { "content-type": "application/xml" }) });
 		const res = await call("/org/lucee/lucee/maven-metadata.xml", {}, S3_ON);
 		expect(res.status).toBe(200);
@@ -271,6 +273,131 @@ describe("files that can change", () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toBe("application/xml");
 		expect(await res.text()).toBe("<ListBucketResult/>");
+	});
+});
+
+const BRIDGE = "https://maven.lucee-services.com/";
+const R2_ONLY = { ...NO_CACHE, S3_FALLBACK: "false" } as const;
+
+describe("metadata and listings from the Maven bridge", () => {
+	it.each([
+		["org/lucee/lucee/maven-metadata.xml", "org/lucee/lucee/maven-metadata.xml"],
+		["org/lucee/lucee/maven-metadata.xml.sha1", "org/lucee/lucee/maven-metadata.xml.sha1"],
+		["org/lucee/lucee/7.1.4.1-SNAPSHOT/maven-metadata.xml", "org/lucee/lucee/7.1.4.1-SNAPSHOT/maven-metadata.xml"],
+		["org/lucee/index.html", "org/lucee/"],
+		["org/lucee/redis-extension/index.html", "org/lucee/redis-extension/"],
+		["org/lucee/lucee/", "org/lucee/lucee/"]
+	])("%s is answered by the bridge path %s", (key, path) => {
+		expect(bridgePathFor(key)).toBe(path);
+	});
+
+	it.each(["robots.txt", "lucee.xml", "org/lucee/lucee/6.2.0.321/lucee-6.2.0.321.pom", "express-templates/index.html", "maven-metadata.xml"])("%s is not a bridge path", (key) => {
+		expect(bridgePathFor(key)).toBeUndefined();
+	});
+
+	it("serves maven-metadata.xml from the bridge without asking S3", async () => {
+		mockFetch({ [BRIDGE + "org/lucee/lucee/maven-metadata.xml"]: new Response("<metadata>r2</metadata>", { headers: { "content-type": "application/xml", "x-extra": "1" } }) });
+		const res = await call("/org/lucee/lucee/maven-metadata.xml", {}, S3_ON);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("application/xml");
+		expect(res.headers.get("x-extra")).toBeNull();
+		expect(await res.text()).toBe("<metadata>r2</metadata>");
+		expect(calls).toEqual(["GET " + BRIDGE + "org/lucee/lucee/maven-metadata.xml"]);
+		expect((await bindings().ARTIFACTS.list()).objects).toEqual([]);
+	});
+
+	it("serves index.html listings as the bridge directory listing", async () => {
+		mockFetch({ [BRIDGE + "org/lucee/"]: new Response("<html>group</html>", { headers: { "content-type": "text/html; charset=utf-8" } }) });
+		const res = await call("/org/lucee/index.html", {}, S3_ON);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+		expect(await res.text()).toBe("<html>group</html>");
+		expect(calls.some((c) => c.includes("amazonaws"))).toBe(false);
+	});
+
+	it("HEAD is forwarded as HEAD", async () => {
+		mockFetch({ [BRIDGE + "org/lucee/lucee/maven-metadata.xml"]: new Response(null, { headers: { "content-type": "application/xml" } }) });
+		const res = await call("/org/lucee/lucee/maven-metadata.xml", { method: "HEAD" }, S3_ON);
+		expect(res.status).toBe(200);
+		expect(calls).toEqual(["HEAD " + BRIDGE + "org/lucee/lucee/maven-metadata.xml"]);
+	});
+
+	it("S3_FALLBACK=false: metadata the bridge does not have is missing, S3 is never asked", async () => {
+		mockFetch({ [S3 + "org/lucee/lucee/6.2.0.321/maven-metadata.xml"]: s3Object("<metadata/>") });
+		const res = await call("/org/lucee/lucee/6.2.0.321/maven-metadata.xml", {}, { ...SECRETS, ...R2_ONLY });
+		expect(res.status).toBe(404);
+		expect(await res.text()).toContain("<Code>NoSuchKey</Code>");
+		expect(calls).toEqual(["GET " + BRIDGE + "org/lucee/lucee/6.2.0.321/maven-metadata.xml"]);
+	});
+
+	it("S3_FALLBACK=false: a failing bridge is a 502", async () => {
+		mockFetch({ [BRIDGE + "org/lucee/lucee/maven-metadata.xml"]: new Response("down", { status: 503 }) });
+		const res = await call("/org/lucee/lucee/maven-metadata.xml", {}, { ...SECRETS, ...R2_ONLY });
+		expect(res.status).toBe(502);
+		expect(calls.some((c) => c.includes("amazonaws"))).toBe(false);
+	});
+
+	it("never uses a hostname it serves as the bridge", () => {
+		expect(loadConfig({ ...bindings(), MAVEN_BRIDGE_URL: "https://cdn.lucee.org/" }).mavenBridgeUrl).toBe("");
+		expect(loadConfig({ ...bindings(), MAVEN_BRIDGE_URL: "" }).mavenBridgeUrl).toBe("");
+		expect(loadConfig({ ...bindings(), MAVEN_BRIDGE_URL: undefined }).mavenBridgeUrl).toBe(BRIDGE);
+	});
+});
+
+describe("files without a version and the bucket listing from R2", () => {
+	it("serves robots.txt from R2 under its own key", async () => {
+		await bindings().ARTIFACTS.put("robots.txt", "User-agent: *", { httpMetadata: { contentType: "text/plain" } });
+		mockFetch({});
+		const res = await call("/robots.txt", {}, S3_ON);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe("User-agent: *");
+		expect(calls).toEqual([]);
+	});
+
+	it("robots.txt missing in R2 comes from S3 with the fallback, and is missing without it", async () => {
+		mockFetch({ [S3 + "robots.txt"]: s3Object("from s3", { "content-type": "text/plain" }) });
+		const res = await call("/robots.txt", {}, S3_ON);
+		expect(await res.text()).toBe("from s3");
+		mockFetch({ [S3 + "robots.txt"]: s3Object("from s3", { "content-type": "text/plain" }) });
+		const off = await call("/robots.txt", {}, { ...SECRETS, ...R2_ONLY });
+		expect(off.status).toBe(404);
+		expect(calls).toEqual([]);
+	});
+
+	it("serves the bucket listing from its copy in R2", async () => {
+		await bindings().ARTIFACTS.put(ROOT_LISTING_KEY, "<ListBucketResult>copy</ListBucketResult>");
+		mockFetch({});
+		const res = await call("/", {}, SECRETS);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("application/xml");
+		expect(await res.text()).toBe("<ListBucketResult>copy</ListBucketResult>");
+		expect(calls).toEqual([]);
+	});
+
+	it("S3_FALLBACK=false without the copy: 502, S3 is never asked", async () => {
+		mockFetch({ [S3]: new Response("<ListBucketResult/>", { status: 200 }) });
+		const res = await call("/", {}, { ...SECRETS, ...R2_ONLY });
+		expect(res.status).toBe(502);
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("S3_FALLBACK=false", () => {
+	it("serves what R2 has", async () => {
+		await bindings().ARTIFACTS.put("org/lucee/lucee/6.2.0.321/lucee-6.2.0.321.lco", "lco");
+		mockFetch({});
+		const res = await call("/6.2.0.321.lco", {}, { ...SECRETS, ...R2_ONLY });
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe("lco");
+	});
+
+	it("an R2 miss is a NoSuchKey 404; S3 is never asked and nothing is stored", async () => {
+		mockFetch({ [S3 + "lucee-6.2.2.91.jar"]: s3Object("jar") });
+		const res = await call("/lucee-6.2.2.91.jar", {}, { ...SECRETS, ...R2_ONLY });
+		expect(res.status).toBe(404);
+		expect(await res.text()).toContain("<Key>lucee-6.2.2.91.jar</Key>");
+		expect(calls.some((c) => c.includes("amazonaws"))).toBe(false);
+		expect((await bindings().ARTIFACTS.list()).objects).toEqual([]);
 	});
 });
 

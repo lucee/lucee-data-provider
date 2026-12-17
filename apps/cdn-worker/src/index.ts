@@ -1,8 +1,10 @@
 // Lucee CDN worker: serves the URL space of the legacy download distribution (bucket keys
 // such as lucee-light-6.2.0.321.jar, 6.2.0.321.lco or org/lucee/...) from the R2 bucket it
-// shares with the Maven bridge, and fills R2 from the S3 bucket on a miss.
+// shares with the Maven bridge. org/lucee maven-metadata.xml and directory listings come from the
+// Maven bridge, which builds them from R2. With S3_FALLBACK (default on) R2 misses are read from
+// the S3 bucket and stored in R2; with S3_FALLBACK=false the worker answers from R2 only.
 import { fetchAndFill, serveFromR2 } from "../../maven-bridge-worker/src/r2";
-import { loadConfig, type CdnConfig } from "./config";
+import { ROOT_LISTING_KEY, loadConfig, type CdnConfig } from "./config";
 import type { Env } from "./env";
 import { urlExists } from "./existence";
 import { planFor, type KeyPlan } from "./keys";
@@ -86,7 +88,11 @@ async function isKnownMissing(config: CdnConfig, key: string): Promise<boolean> 
 	return (await cache().match(cacheKeyOf("missing", key))) !== undefined;
 }
 
-async function rootListing(config: CdnConfig, request: Request, ctx: ExecutionContext): Promise<Response> {
+async function rootListing(config: CdnConfig, env: Env, request: Request, ctx: ExecutionContext): Promise<Response> {
+	// the copy of the listing in R2 first (the bucket root no longer changes), else the live S3 listing
+	const copy = await env.ARTIFACTS.get(ROOT_LISTING_KEY);
+	if (copy) return new Response(request.method === "HEAD" ? null : copy.body, { status: 200, headers: { "content-type": XML } });
+	if (!config.s3Fallback) return new Response(null, { status: 502 });
 	const cacheKey = cacheKeyOf("listing", "/");
 	let res = await cache().match(cacheKey);
 	if (!res) {
@@ -94,10 +100,78 @@ async function rootListing(config: CdnConfig, request: Request, ctx: ExecutionCo
 		if (!fresh) return new Response(null, { status: 502 });
 		const body = await fresh.text();
 		res = new Response(body, { status: 200, headers: { "content-type": XML } });
-		const stored = new Response(body, { status: 200, headers: { "content-type": XML, "cache-control": `max-age=${ROOT_LISTING_TTL_SECONDS}` } });
+		const stored = new Response(body, { status: 200, headers: { "content-type": XML, "cache-control": "max-age=" + ROOT_LISTING_TTL_SECONDS } });
 		ctx.waitUntil(cache().put(cacheKey, stored));
 	}
 	return new Response(request.method === "HEAD" ? null : res.body, { status: 200, headers: { "content-type": XML } });
+}
+
+/**
+ * Bridge path of a key the Maven bridge generates from R2: org/lucee/.../maven-metadata.xml (+ checksums)
+ * and the directory listings (org/lucee/.../ and org/lucee/.../index.html); undefined for anything else.
+ */
+export function bridgePathFor(key: string): string | undefined {
+	if (!key.startsWith("org/lucee/")) return undefined;
+	if (key.endsWith("/")) return key;
+	const name = key.split("/").pop() ?? "";
+	const lower = name.toLowerCase();
+	if (lower === "index.html") return key.slice(0, key.length - name.length);
+	if (lower.startsWith("maven-metadata")) return key;
+	return undefined;
+}
+
+/** org/lucee metadata and listings from the Maven bridge (built from R2); S3 only as the fallback */
+async function fromBridge(config: CdnConfig, upstream: BucketUpstream, key: string, bridgePath: string, request: Request, ctx: ExecutionContext): Promise<Response> {
+	const plain = request.method === "GET" && !FORWARD_HEADERS.some((h) => request.headers.has(h));
+	const cacheKey = cacheKeyOf("bridge", key);
+	if (plain && config.passthroughTtlSeconds > 0) {
+		const hit = await cache().match(cacheKey);
+		if (hit) {
+			const out = new Response(hit.body, hit);
+			out.headers.delete("cache-control");
+			return out;
+		}
+	}
+	let failed = false;
+	if (config.mavenBridgeUrl.length) {
+		try {
+			const res = await fetch(config.mavenBridgeUrl + bridgePath, {
+				method: request.method === "HEAD" ? "HEAD" : "GET",
+				redirect: "manual",
+				headers: { "user-agent": USER_AGENT },
+				signal: AbortSignal.timeout(config.timeoutSeconds * 1000)
+			});
+			if (res.status === 200) {
+				const body = request.method === "HEAD" ? null : await res.arrayBuffer();
+				const headers = new Headers({ "content-type": res.headers.get("content-type") ?? (key.endsWith(".xml") ? XML : "text/plain") });
+				if (body) headers.set("content-length", String(body.byteLength));
+				if (plain && body && config.passthroughTtlSeconds > 0) {
+					const toCache = new Response(body.slice(0), { status: 200, headers: new Headers(headers) });
+					toCache.headers.set("cache-control", "max-age=" + config.passthroughTtlSeconds);
+					ctx.waitUntil(cache().put(cacheKey, toCache));
+				}
+				return new Response(body, { status: 200, headers });
+			}
+			await res.body?.cancel();
+			failed = res.status !== 404;
+			if (failed) console.warn("lucee-cdn bridge [" + bridgePath + "] HTTP " + res.status);
+		} catch (e) {
+			failed = true;
+			console.warn("lucee-cdn bridge [" + bridgePath + "] failed", e);
+		}
+	}
+	if (config.s3Fallback) return passThrough(config, upstream, key, request, ctx);
+	return failed ? new Response(null, { status: 502 }) : noSuchKey(key, request.method);
+}
+
+/** a file without a version (robots.txt, ...): its copy in R2 under the same key, else (fallback) from S3 */
+async function unversionedFile(config: CdnConfig, env: Env, upstream: BucketUpstream, key: string, request: Request, ctx: ExecutionContext): Promise<Response> {
+	if (!key.endsWith("/")) {
+		const hit = await serveFromR2(env.ARTIFACTS, key, request);
+		if (hit) return withRootType(hit, key);
+	}
+	if (config.s3Fallback) return passThrough(config, upstream, key, request, ctx);
+	return noSuchKey(key, request.method);
 }
 
 /** a file that can change: from the upstream every time, cached for a few minutes (plain GETs only) */
@@ -129,6 +203,8 @@ async function storedFile(config: CdnConfig, env: Env, upstream: BucketUpstream,
 		if (hit) return withRootType(hit, plan.sourceKey);
 	}
 	if (await isKnownMissing(config, plan.sourceKey)) return noSuchKey(plan.sourceKey, request.method);
+	// R2 only: what R2 does not have is missing
+	if (!config.s3Fallback) return noSuchKey(plan.sourceKey, request.method);
 
 	if (config.fill && request.method === "GET") {
 		const filled = await fetchAndFill(env.ARTIFACTS, plan.writeKey, upstream.urlOf(plan.sourceKey), (p) => ctx.waitUntil(p), {
@@ -185,15 +261,17 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
 	} catch {
 		return noSuchKey(rawPath, request.method);
 	}
-	if (!key.length) return rootListing(config, request, ctx);
+	if (!key.length) return rootListing(config, env, request, ctx);
 
 	const rule = ruleFor(config, rawPath, key);
 	if (rule.kind === "redirect") return redirect(rule.status, rule.location, rule.cacheControl);
 	if (rule.kind === "redirect-if-exists" && (await urlExists(rule.location))) return redirect(302, rule.location, rule.cacheControl);
 
 	const upstream = new BucketUpstream(config);
+	const bridgePath = bridgePathFor(key);
+	if (bridgePath !== undefined) return fromBridge(config, upstream, key, bridgePath, request, ctx);
 	const plan = planFor(key, config.snapshotPrefix);
-	if (!plan.storable) return passThrough(config, upstream, key, request, ctx);
+	if (!plan.storable) return unversionedFile(config, env, upstream, key, request, ctx);
 	return storedFile(config, env, upstream, plan, request, ctx);
 }
 
