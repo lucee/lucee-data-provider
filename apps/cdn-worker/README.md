@@ -99,6 +99,23 @@ does not have is a `404` (a failing bridge a `502`), and `/` without its copy in
 | `NEGATIVE_CACHE_TTL_MINUTES` | `5` | how long a 404 is remembered |
 | `PASSTHROUGH_CACHE_TTL_MINUTES` | `5` | cache time of files that can change (bridge and S3 answers) |
 
+## Copy of the bucket root
+
+`scripts/copy-root-to-r2.mjs` copies the files of the S3 bucket root, `express-templates/` and a copy of the
+bucket listing (`_lucee-cdn/root-listing.xml`) into R2, under the keys `src/keys.ts` reads
+(`scripts/root-keys.mjs`, checked against `planFor` by `test/root-keys.test.ts`). It is idempotent, never
+overwrites, verifies every copy (size, MD5) and is a dry run unless started with `--copy` / `DRY_RUN=false`.
+Run it with the manual workflow **CDN root files to R2** (`.github/workflows/cdn-root-to-r2.yml`, dry run by
+default) or locally:
+
+```sh
+node --experimental-strip-types scripts/copy-root-to-r2.mjs          # dry run (without R2 credentials: S3 side only)
+node --experimental-strip-types scripts/copy-root-to-r2.mjs --copy   # R2_* credentials in the environment
+```
+
+SNAPSHOT files are copied to their plain key by default (`ROOT_SNAPSHOTS=keep`), which the worker reads and
+the lifecycle rule of `snapshots/` does not expire; `expire` puts them below `snapshots/`, `skip` leaves them out.
+
 ## Development
 
 ```sh
