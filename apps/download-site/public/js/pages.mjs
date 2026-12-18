@@ -4,7 +4,7 @@ import {
 	esc, tracks, versionGroups, coreLinks, coreChecksums, findCore, baseVersion, versionType, dockerUrl,
 	DL_INFO, TYPE_LABELS, versionLinksHtml, changelogFor, changelogMarkdown, minorOf, JIRA_BROWSE,
 	lucliLinks, lucliHasDownloads, lucliSnapshotLinks, lucliInstallCommands, LUCLI_INFO, LUCLI_SITE,
-	artifactDisplayName, extensionLexUrl
+	artifactDisplayName, extensionLexUrl, extensionMinCore, versionMinCore
 } from "./lib.mjs";
 
 const app = document.getElementById("app");
@@ -278,13 +278,14 @@ async function pageExtension() {
 		</div></div>
 	</div>
 </div>` : "";
+	const headerMinCore = extensionMinCore(d);
 	const groupsMeta = [["release", "Releases"], ["rc", "Release Candidates"], ["beta", "Betas"], ["snapshot", "Snapshots"], ["alpha", "Alpha"]];
 	const PREVIEW = 5;
 	const tables = groupsMeta.map(([t, label]) => {
 		const list = versions.filter((e) => e.t === t);
 		if (!list.length) return "";
 		const rows = list.map((e, i) => {
-			const minCore = e.v === d.metaVersion ? d.minCore : "";
+			const minCore = versionMinCore(d, e);
 			return `<tr${i >= PREVIEW ? ' class="ver-hidden" style="display:none"' : ""}><td><strong>${esc(e.v)}</strong></td><td class="text-muted">${e.d ? esc(fmtDate(e.d)) : "—"}</td><td class="text-muted">${minCore ? esc(minCore) + "+" : "—"}</td><td><div class="dl-links">${lexLink(extensionLexUrl(g, a, e))}</div></td></tr>`;
 		}).join("");
 		return `<div class="version-group"><div class="version-group-title">${label} <span class="version-type-badge ${t}">${t.toUpperCase()}</span></div>
@@ -295,7 +296,7 @@ async function pageExtension() {
 	<div class="breadcrumb"><a href="/">Downloads</a> › <a href="/#extensions">Extensions</a></div>
 	<div class="ext-detail-title-row">${d.image ? `<img class="ext-detail-logo" style="background:white" src="${esc(d.image)}" alt="${esc(name)} logo">` : ""}<div><h1>${esc(name)}</h1><code class="maven-coords">${esc(g)}:${esc(a)}</code></div></div>
 	${d.description ? `<p class="ext-detail-desc">${esc(d.description)}</p>` : ""}
-	${d.minCore || d.id ? `<div class="ext-detail-meta-row">${d.minCore ? `<span class="ext-meta-chip"><span class="ext-meta-label">Requires Lucee</span><strong>${esc(d.minCore)}+</strong></span>` : ""}${d.id ? `<span class="ext-meta-chip text-muted text-small"><span class="ext-meta-label">ID</span>${esc(d.id)}</span>` : ""}</div>` : ""}
+	${headerMinCore || d.id ? `<div class="ext-detail-meta-row">${headerMinCore ? `<span class="ext-meta-chip"><span class="ext-meta-label">Requires Lucee</span><strong>${esc(headerMinCore)}+</strong></span>` : ""}${d.id ? `<span class="ext-meta-chip text-muted text-small"><span class="ext-meta-label">ID</span>${esc(d.id)}</span>` : ""}</div>` : ""}
 </div>
 ${install}
 ${versions.length ? tables : `<p class="text-muted">No versions found for this extension.</p>`}

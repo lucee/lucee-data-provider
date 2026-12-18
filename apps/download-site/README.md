@@ -58,7 +58,16 @@ after about 90 days and drop out of the indexes with the next run. Extensions: t
 
 Runs are incremental: versions whose files were resolved are not probed again (versions with
 missing files are rechecked after 6 hours), extension metadata is only read again when the latest
-version changes. Snapshots are read again whenever the `lastUpdated` of the artifact metadata in the
+version changes.
+
+The minimum Lucee version (`Requires Lucee`) of every extension version is read from the
+`lucee-core-version` of its `.lex` manifest and stored as `minCore` of the version entry in the detail
+file, which is the cache for the next run. At most `MIN_CORE_READS_PER_RUN` (default 400) `.lex` files
+are read per run, so the first backfill takes a few runs; after that only new versions are read.
+A `.lex` that answers 404 is stored as `""`, other failures are retried on the next run. The
+top-level `minCore` of a detail file (the `Requires Lucee` header) is the value of the newest final
+release that has one, and only if no final release has one, of the newest RC, beta or snapshot.
+Snapshots are read again whenever the `lastUpdated` of the artifact metadata in the
 snapshot repository changed, because a snapshot version can be published again with a new stamp.
 
 ## Generator
@@ -73,6 +82,7 @@ node generator/generate.mjs
 | `TARGET` | `dir:out` | `dir:<path>` (writes all files) or `r2` (writes changed files) |
 | `DRY_RUN` | not `false` | anything but `false` never writes to R2 (`TARGET=r2` falls back to `dir:out`) |
 | `PARTS` | all | `core,extensions,lucli,changelog` |
+| `MIN_CORE_READS_PER_RUN` | `400` | extension `.lex` files read per run for the minimum Lucee version of versions that don't have it yet |
 | `R2_ENDPOINT`, `DOWNLOAD_R2_BUCKET`, `DOWNLOAD_R2_ACCESS_KEY_ID`, `DOWNLOAD_R2_SECRET_ACCESS_KEY` | | only for `r2` |
 
 A first run without previous files takes about 6 minutes; incremental runs about a minute.

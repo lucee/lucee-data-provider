@@ -124,8 +124,8 @@ export function manifestValue(manifest, key) {
 	return "";
 }
 
-/** { manifest, logo: Uint8Array|null } of the .lex at url */
-export async function readLex(url, timeoutMs = 60_000, maxBytes = 64 * 1024 * 1024) {
+/** { manifest, logo: Uint8Array|null } of the .lex at url; withLogo false reads only the manifest */
+export async function readLex(url, timeoutMs = 60_000, maxBytes = 64 * 1024 * 1024, { withLogo = true } = {}) {
 	const reader = new RangeReader(url, timeoutMs, maxBytes);
 	const { bytes: tail, start } = await reader.tail();
 	let eocd = -1;
@@ -140,7 +140,7 @@ export async function readLex(url, timeoutMs = 60_000, maxBytes = 64 * 1024 * 10
 	const entries = readCentralDirectory(cd);
 	const mf = entries.find((e) => e.name === "META-INF/MANIFEST.MF");
 	const manifest = mf ? parseManifest(new TextDecoder().decode(await readEntry(reader, mf))) : {};
-	const lg = entries.find((e) => e.name === "META-INF/logo.png");
+	const lg = withLogo ? entries.find((e) => e.name === "META-INF/logo.png") : undefined;
 	const logo = lg ? await readEntry(reader, lg) : null;
 	return { manifest, logo };
 }

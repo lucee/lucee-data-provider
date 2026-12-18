@@ -91,7 +91,8 @@ export async function run(env = process.env, log = console.log) {
 		}
 		try {
 			const knownKeys = new Set(Object.keys(prevManifest?.files ?? {}));
-			const r = await buildExtensions(prevDetails, { log, dataBase: "/data/", knownKeys });
+			const limit = Number.parseInt(env.MIN_CORE_READS_PER_RUN ?? "", 10);
+			const r = await buildExtensions(prevDetails, { log, dataBase: "/data/", knownKeys, ...(Number.isFinite(limit) && limit >= 0 ? { minCoreReadsPerRun: limit } : {}) });
 			errors.push(...r.errors.map((e) => "extensions " + e));
 			if (r.list.length) {
 				add("extensions.json", { schema: 1, extensions: r.list });

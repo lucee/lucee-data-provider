@@ -307,6 +307,29 @@ export function extensionLexUrl(g, a, entry) {
 	return extensionFileUrl(g, a, entry, "lex");
 }
 
+/**
+ * "Requires Lucee" of an extension detail: the minimum Lucee version of the newest final release
+ * that has one; only when no final release has one, the newest RC, beta, snapshot or alpha that has one.
+ * versions: detail entries { v, t, minCore } newest first. Falls back to the top-level minCore of
+ * index files generated before per-version values existed.
+ */
+export function extensionMinCore(d) {
+	const versions = d?.versions ?? [];
+	const release = versions.find((e) => e.t === "release" && e.minCore);
+	if (release) return release.minCore;
+	// a final release whose value is not read yet: keep what the index shows today
+	if (versions.some((e) => e.t === "release" && e.minCore === undefined)) return d?.minCore || "";
+	const other = versions.find((e) => e.minCore);
+	if (other) return other.minCore;
+	return versions.some((e) => e.minCore !== undefined) ? "" : (d?.minCore || "");
+}
+
+/** "Requires Lucee" of one version row; index files generated before per-version values only know the newest version */
+export function versionMinCore(d, e) {
+	if (e.minCore !== undefined) return e.minCore;
+	return e.v === d?.metaVersion ? (d?.minCore || "") : "";
+}
+
 export function lexUrl(repo, g, a, v) {
 	return `${repo}${groupPath(g)}/${a}/${v}/${a}-${v}.lex`;
 }
