@@ -20,7 +20,9 @@
 //   R2_SNAPSHOT_PREFIX (snapshots/)
 //   ROOT_SNAPSHOTS     skip (default) | expire | keep   see planRootKey() in root-keys.mjs
 //   S3_READ_BASE_URL   optional HTTP base read instead of S3 when the S3 GET of a file fails (e.g. HTTP 403);
-//                      redirects are followed, the bytes still have to match the listed size and the S3 ETag
+//                      redirects are followed, the bytes still have to match the listed size and the S3 ETag.
+//                      lucee-express-*.zip files that the read base redirects to a GitHub release asset with
+//                      other bytes are skipped (skip:github-release), not copied
 //   COPY_CONCURRENCY   default 8
 //   COPY_REPORT        optional path of a JSON report
 //   GITHUB_STEP_SUMMARY  set by GitHub Actions: the summary table is appended
@@ -39,12 +41,21 @@ const CONCURRENCY = Math.max(1, Number(env("COPY_CONCURRENCY", "8")) || 8);
 const SNAPSHOTS = env("ROOT_SNAPSHOTS", "skip");
 const PREFIXES = ["", "express-templates/"];
 const readBase = env("S3_READ_BASE_URL").replace(/\/+$/, "");
+const isExpressZip = (key) => /^lucee-express-[^/]+\.zip$/.test(key);
+const fromGitHubRelease = (url) => {
+	try {
+		const h = new URL(url).hostname.toLowerCase();
+		return h === "github.com" || h.endsWith(".github.com") || h === "githubusercontent.com" || h.endsWith(".githubusercontent.com");
+	} catch {
+		return false;
+	}
+};
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 const md5Hex = (data) => createHash("md5").update(data).digest("hex");
 const hmac = (key, value) => createHmac("sha256", key).update(value).digest();
 const plainEtag = (etag) => {
-	const e = String(etag ?? "").replaceAll('"', "").toLowerCase();
+	const e = String(etag ?? "").replace(/^\s*W\//i, "").replaceAll('"', "").toLowerCase();
 	return /^[0-9a-f]{32}$/.test(e) ? e : "";
 };
 
@@ -95,7 +106,16 @@ function client({ endpoint = "", region, bucket, accessKeyId = "", secretAccessK
 			const res = await request("HEAD", key);
 			if (res.status === 404) return undefined;
 			if (!res.ok) throw new Error("HEAD " + bucket + "/" + key + " HTTP " + res.status);
-			return { size: Number(res.headers.get("content-length") ?? 0), etag: res.headers.get("etag") ?? "" };
+			const size = Number(res.headers.get("content-length") ?? 0);
+			const etag = res.headers.get("etag") ?? "";
+			if (size > 0 && plainEtag(etag)) return { size, etag };
+			// unreliable HEAD (size 0 or no plain MD5 ETag): read the bytes and compute both
+			const get = await request("GET", key);
+			if (get.status === 404) return undefined;
+			if (!get.ok) throw new Error("GET " + bucket + "/" + key + " HTTP " + get.status);
+			const buf = Buffer.from(await get.arrayBuffer());
+			if (buf.length === 0 && size === 0) return { size, etag };
+			return { size: buf.length, etag: md5Hex(buf) };
 		},
 		async list(listPrefix) {
 			const out = [];
@@ -186,9 +206,16 @@ async function main() {
 				if (!get.ok) throw new Error("GET HTTP " + get.status);
 				const buf = Buffer.from(await get.arrayBuffer());
 				if (source !== "S3") row.source = source;
-				if (buf.length !== row.size) throw new Error("read " + buf.length + " bytes from " + source + ", listed " + row.size);
 				const md5 = md5Hex(buf);
 				const s3Md5 = plainEtag(row.etag);
+				const differs = buf.length !== row.size || Boolean(s3Md5 && s3Md5 !== md5);
+				if (differs && source !== "S3" && isExpressZip(row.key) && fromGitHubRelease(get.url)) {
+					row.state = "skip:github-release";
+					row.error = "read base redirects to a GitHub release asset with other bytes (" + buf.length + " bytes, listed " + row.size + ")";
+					console.log("SKIP " + row.key + ": " + row.error);
+					return;
+				}
+				if (buf.length !== row.size) throw new Error("read " + buf.length + " bytes from " + source + ", listed " + row.size);
 				if (s3Md5 && s3Md5 !== md5) throw new Error("bytes read do not match the S3 ETag");
 				const put = await r2.request("PUT", row.destKey, { headers: { "content-type": get.headers.get("content-type") || "application/octet-stream", "content-length": String(buf.length) }, body: buf });
 				if (!put.ok) throw new Error("PUT HTTP " + put.status + ": " + (await put.text()).slice(0, 200));
