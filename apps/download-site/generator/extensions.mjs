@@ -6,7 +6,7 @@ import { groupArtifacts, metadataVersions, pomInfo, snapshotStamps, lastUpdated 
 import { readLex, manifestValue } from "./lex.mjs";
 import {
 	MAVEN_LUCEE, MAVEN_CENTRAL, SONATYPE_SNAPSHOTS, EXTENSION_GROUPS, versionType, baseVersion, compareBase, compareFull, groupPath,
-	artifactDisplayName, latestDisplayVersion, extensionLexUrl, extensionFileUrl
+	artifactDisplayName, latestDisplayVersion, extensionLexUrl, extensionFileUrl, extensionMinCore
 } from "../public/js/lib.mjs";
 
 /** an extension that is listed in its group but has no version the site can link */
@@ -60,11 +60,75 @@ async function versionDate(g, a, v, repo) {
 	return "";
 }
 
+// minimum Lucee version per extension version ("Requires Lucee"): read from META-INF/MANIFEST.MF of
+// each published .lex and kept in the version entries of the detail file, which is the cache for the next run.
+// At most this many .lex files are read per run, so the first backfill of all versions is spread over a few runs.
+export const MIN_CORE_READS_PER_RUN = 400;
+
+export function minCoreBudget(limit = MIN_CORE_READS_PER_RUN) {
+	return { left: limit, read: 0, deferred: 0 };
+}
+
+/**
+ * lucee-core-version of a manifest. Some old manifests wrap the value in unmatched quotes, e.g.
+ * the value starts with a straight quote and ends with a curly quote; drop quotes around the value.
+ */
+export function cleanMinCore(value) {
+	// stray quote characters around the value, including a curly quote stored in another encoding (U+FFFD, \u0094)
+	return String(value ?? "").replace(/^["'\u201c\u201d\u2018\u2019\u0094\ufffd]+|["'\u201c\u201d\u2018\u2019\u0094\ufffd]+$/g, "").trim();
+}
+
+export function manifestMinCore(mf) {
+	return cleanMinCore(manifestValue(mf, "lucee-core-version"));
+}
+
+const hasMinCore = (e) => e !== undefined && e.minCore !== undefined;
+
+/**
+ * fills minCore of every version entry that does not have it yet. versions: newest first.
+ * latestManifest: manifest of the newest version when it was read in this run (reused, no second read).
+ */
+export async function fillMinCore(g, a, versions, prev, prevEntries, { budget, concurrency = 8, errors = [], latestManifest = null, latest = "" }) {
+	const todo = [];
+	const perVersion = [...prevEntries.values()].some(hasMinCore);
+	for (const e of versions) {
+		const old = prevEntries.get(e.v);
+		// a snapshot published again (new stamp) is read again
+		const republished = e.t === "snapshot" && old?.s && e.s && old.s !== e.s;
+		if (!republished && hasMinCore(old)) { e.minCore = cleanMinCore(old.minCore); continue; }
+		if (republished) delete e.minCore;
+		// the value of the version the previous top-level minCore was read from
+		// (only for detail files written before per-version values: afterwards the top-level minCore is the header value)
+		if (!republished && !perVersion && prev?.metaVersion === e.v && prev.minCore && old) { e.minCore = cleanMinCore(prev.minCore); continue; }
+		if (latestManifest && e.v === latest) { e.minCore = manifestMinCore(latestManifest); continue; }
+		todo.push(e);
+	}
+	const batch = [];
+	for (const e of todo) {
+		if (budget.left > 0) { budget.left--; batch.push(e); }
+		else budget.deferred++;
+	}
+	await pool(batch, concurrency, async (e) => {
+		const url = extensionLexUrl(g, a, e);
+		if (!url) return;
+		budget.read++;
+		try {
+			const r = await readLex(url, 60_000, 64 * 1024 * 1024, { withLogo: false });
+			e.minCore = manifestMinCore(r.manifest);
+		} catch (err) {
+			// a .lex that does not exist (404) has no value and will not get one: store "" so it is not asked again
+			if (/HTTP 404$/.test(err.message)) { e.minCore = ""; return; }
+			// any other failure is not stored, so the next run tries again
+			errors.push(g + ":" + a + ":" + e.v + " min core: " + err.message);
+		}
+	});
+}
+
 /**
  * one extension. prev: previous detail file (reused for versions already dated and for the
  * metadata of an unchanged latest version). Returns { detail, logo: Uint8Array|null }.
  */
-export async function buildExtension(g, a, prev, { concurrency = 8, errors = [], dataBase = "/data/", knownKeys = null } = {}) {
+export async function buildExtension(g, a, prev, { concurrency = 8, errors = [], dataBase = "/data/", knownKeys = null, minCoreReads = null } = {}) {
 	const xml = await getText(`${MAVEN_LUCEE}${groupPath(g)}/${a}/maven-metadata.xml`);
 	let snapXml;
 	try { snapXml = await getText(`${SONATYPE_SNAPSHOTS}${groupPath(g)}/${a}/maven-metadata.xml`); }
@@ -109,6 +173,7 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 	const display = latestDisplayVersion(versions);
 	let logo = null;
 	let meta;
+	let latestManifest = null;
 	// reuse the metadata of an unchanged latest version, unless its logo file is not in the bucket
 	const logoMissing = prev?.image?.startsWith(dataBase) && knownKeys && !knownKeys.has(logoKey(g, a));
 	if (prev && prev.metaVersion === latest && prev.id && !logoMissing) {
@@ -121,13 +186,14 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 		try {
 			const r = await readLex(lex);
 			mf = r.manifest;
+			latestManifest = r.manifest;
 			logo = r.logo;
 		} catch (e) { errors.push(`${g}:${a}:${latest} lex: ${e.message}`); }
 		meta = {
 			name: pom?.name || manifestValue(mf, "name") || artifactDisplayName(a),
 			description: manifestValue(mf, "description") || pom?.description || "",
 			id: manifestValue(mf, "id") || pom?.properties?.id || "",
-			minCore: manifestValue(mf, "lucee-core-version") || "",
+			minCore: manifestMinCore(mf),
 			image: ""
 		};
 		// logo: hosted copy first, then the logo inside the .lex, then the pom image
@@ -141,6 +207,11 @@ export async function buildExtension(g, a, prev, { concurrency = 8, errors = [],
 			logo = null;
 			meta.image = resolvePomImage(pom?.properties?.image ?? "", lex);
 		}
+	}
+	if (minCoreReads) {
+		await fillMinCore(g, a, dated, prev, prevEntries, { budget: minCoreReads, errors, latestManifest, latest });
+		// header "Requires Lucee": the latest final release, not a newer snapshot
+		meta.minCore = cleanMinCore(extensionMinCore({ ...meta, minCore: cleanMinCore(meta.minCore), versions: dated }));
 	}
 	const detail = {
 		schema: 1, g, a, ...meta, metaVersion: latest,
@@ -168,8 +239,9 @@ export function overviewEntry(d) {
 /**
  * all extensions. prevDetails: Map "g:a" -> previous detail. Returns { list, details: Map, logos: Map key->bytes, errors }
  */
-export async function buildExtensions(prevDetails, { concurrency = 6, log = () => {}, dataBase, knownKeys } = {}) {
+export async function buildExtensions(prevDetails, { concurrency = 6, log = () => {}, dataBase, knownKeys, minCoreReadsPerRun = MIN_CORE_READS_PER_RUN } = {}) {
 	const errors = [];
+	const minCoreReads = minCoreBudget(minCoreReadsPerRun);
 	const details = new Map(), logos = new Map();
 	for (const g of EXTENSION_GROUPS) {
 		let artifacts;
@@ -183,7 +255,7 @@ export async function buildExtensions(prevDetails, { concurrency = 6, log = () =
 		await pool(artifacts, concurrency, async (a) => {
 			const key = `${g}:${a}`;
 			try {
-				const { detail, logo } = await buildExtension(g, a, prevDetails.get(key), { errors, dataBase, knownKeys });
+				const { detail, logo } = await buildExtension(g, a, prevDetails.get(key), { errors, dataBase, knownKeys, minCoreReads });
 				details.set(key, detail);
 				if (logo?.length) logos.set(logoKey(g, a), logo);
 			} catch (e) {
@@ -195,6 +267,6 @@ export async function buildExtensions(prevDetails, { concurrency = 6, log = () =
 	}
 	const list = [...details.values()].map(overviewEntry)
 		.sort((x, y) => { const p = x.name.toLowerCase(), q = y.name.toLowerCase(); return p < q ? -1 : p > q ? 1 : 0; });
-	log(`extensions: ${list.length}, ${logos.size} logos from .lex files`);
+	log(`extensions: ${list.length}, ${logos.size} logos from .lex files, ${minCoreReads.read} .lex read for the minimum Lucee version, ${minCoreReads.deferred} left for the next run`);
 	return { list, details, logos, errors };
 }
