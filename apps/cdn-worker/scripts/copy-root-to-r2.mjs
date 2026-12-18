@@ -19,6 +19,8 @@
 //       required for --copy; in a dry run without them R2 is not checked (everything is listed as "copy")
 //   R2_SNAPSHOT_PREFIX (snapshots/)
 //   ROOT_SNAPSHOTS     skip (default) | expire | keep   see planRootKey() in root-keys.mjs
+//   S3_READ_BASE_URL   optional HTTP base read instead of S3 when the S3 GET of a file fails (e.g. HTTP 403);
+//                      redirects are followed, the bytes still have to match the listed size and the S3 ETag
 //   COPY_CONCURRENCY   default 8
 //   COPY_REPORT        optional path of a JSON report
 //   GITHUB_STEP_SUMMARY  set by GitHub Actions: the summary table is appended
@@ -36,6 +38,7 @@ const COPY = argv.includes("--copy") || env("DRY_RUN").toLowerCase() === "false"
 const CONCURRENCY = Math.max(1, Number(env("COPY_CONCURRENCY", "8")) || 8);
 const SNAPSHOTS = env("ROOT_SNAPSHOTS", "skip");
 const PREFIXES = ["", "express-templates/"];
+const readBase = env("S3_READ_BASE_URL").replace(/\/+$/, "");
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 const md5Hex = (data) => createHash("md5").update(data).digest("hex");
@@ -171,10 +174,19 @@ async function main() {
 		let done = 0;
 		await pool(todo, CONCURRENCY, async (row) => {
 			try {
-				const get = await s3.request("GET", row.key);
+				let get = await s3.request("GET", row.key);
+				let source = "S3";
+				if (!get.ok && readBase) {
+					const s3Status = get.status;
+					await get.body?.cancel();
+					get = await fetch(readBase + "/" + row.key.split("/").map(uriEncode).join("/"), { redirect: "follow", signal: AbortSignal.timeout(300_000) });
+					source = "read base";
+					if (!get.ok) throw new Error("GET HTTP " + s3Status + " from S3, HTTP " + get.status + " from the read base");
+				}
 				if (!get.ok) throw new Error("GET HTTP " + get.status);
 				const buf = Buffer.from(await get.arrayBuffer());
-				if (buf.length !== row.size) throw new Error("read " + buf.length + " bytes, listed " + row.size);
+				if (source !== "S3") row.source = source;
+				if (buf.length !== row.size) throw new Error("read " + buf.length + " bytes from " + source + ", listed " + row.size);
 				const md5 = md5Hex(buf);
 				const s3Md5 = plainEtag(row.etag);
 				if (s3Md5 && s3Md5 !== md5) throw new Error("bytes read do not match the S3 ETag");
@@ -202,9 +214,11 @@ async function main() {
 	listingRow.state = !r2 ? "copy" : current && sameObject(listingRow, current) ? "present" : "copy";
 	if (COPY && listingRow.state === "copy") {
 		const put = await r2.request("PUT", ROOT_LISTING_KEY, { headers: { "content-type": "application/xml", "content-length": String(listingBody.length) }, body: listingBody });
-		const check = put.ok ? await r2.head(ROOT_LISTING_KEY) : undefined;
-		if (check && plainEtag(check.etag) === listingRow.etag) listingRow.state = "copied";
-		else ((listingRow.state = "error"), errors++, console.error("ERROR bucket listing: PUT HTTP " + put.status));
+		// checked by reading the stored bytes back and comparing them with the bytes that were written
+		const back = put.ok ? await r2.request("GET", ROOT_LISTING_KEY) : undefined;
+		const stored = back?.ok ? Buffer.from(await back.arrayBuffer()) : undefined;
+		if (stored && stored.length === listingBody.length && md5Hex(stored) === listingRow.etag) listingRow.state = "copied";
+		else ((listingRow.state = "error"), errors++, console.error("ERROR bucket listing: PUT HTTP " + put.status + (back ? ", read back HTTP " + back.status + (stored ? ", " + stored.length + " bytes, md5 " + md5Hex(stored) : "") : "") + ", written " + listingBody.length + " bytes, md5 " + listingRow.etag));
 	}
 	rows.push(listingRow);
 
@@ -230,7 +244,7 @@ async function main() {
 	console.log(out.join("\n"));
 	if (!COPY) console.log("\nWould copy:\n" + rows.filter((r) => r.state === "copy").slice(0, 50).map((r) => "  " + r.key + " -> " + r.destKey + " (" + r.size + ")").join("\n") + (rows.filter((r) => r.state === "copy").length > 50 ? "\n  ... (full list in COPY_REPORT)" : ""));
 	if (env("GITHUB_STEP_SUMMARY")) appendFileSync(env("GITHUB_STEP_SUMMARY"), out.join("\n") + "\n");
-	if (env("COPY_REPORT")) writeFileSync(env("COPY_REPORT"), JSON.stringify(rows.map(({ key, destKey, size, state, foundAt, error }) => ({ key, destKey, size, state, foundAt, error })), null, 1));
+	if (env("COPY_REPORT")) writeFileSync(env("COPY_REPORT"), JSON.stringify(rows.map(({ key, destKey, size, state, foundAt, error, source }) => ({ key, destKey, size, state, foundAt, error, source })), null, 1));
 	if (errors) process.exitCode = 1;
 }
 
