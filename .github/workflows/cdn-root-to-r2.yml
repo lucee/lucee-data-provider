@@ -52,6 +52,8 @@ jobs:
           COPY_REPORT: ${{ runner.temp }}/copy-root-to-r2.json
           S3_BUCKET: lucee-downloads
           S3_REGION: eu-west-1
+          # read instead of S3 when the S3 GET of a file fails (e.g. HTTP 403)
+          S3_READ_BASE_URL: https://cdn.lucee.org
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_ID_DOWNLOAD }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_KEY_DOWNLOAD }}
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
