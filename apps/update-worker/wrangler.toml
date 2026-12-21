@@ -14,6 +14,15 @@ preview_urls = false
 # 3. Enable routes below and cut over DNS for the 5 hostnames.
 # 4. Monitor structured logs (event="legacy_fallback"); once traffic is zero, set
 #    LEGACY_FALLBACK_ENABLED = "false" and retire Cloud Run.
+#
+# Test hostname for side-by-side comparison against the old Cloud Run update.lucee.org
+# before DNS cutover. Cloudflare creates the DNS record and certificate for the custom domain.
+routes = [
+  { pattern = "update-test.lucee.org", custom_domain = true },
+]
+
+# Production hostnames stay disabled until DNS / Cloud Run cutover is ready
+# (then add them to the routes above):
 # routes = [
 #   { pattern = "update.lucee.org", custom_domain = true },
 #   { pattern = "extension.lucee.org", custom_domain = true },
@@ -37,7 +46,7 @@ bucket_name = "lucee-artifacts"
 
 [vars]
 # Hostnames served by this worker (LEGACY_FALLBACK_ORIGIN must never be one of them)
-SERVED_HOSTS = "update.lucee.org,extension.lucee.org,release.lucee.org,snapshot.lucee.org,stable.lucee.org"
+SERVED_HOSTS = "update-test.lucee.org,update.lucee.org,extension.lucee.org,release.lucee.org,snapshot.lucee.org,stable.lucee.org"
 # Toggle fallback to Cloud Run for unknown/pending bundles and unmigrated dynamic routes.
 # Set to "false" once structured logs show zero legacy_fallback events.
 LEGACY_FALLBACK_ENABLED = "true"
