@@ -1168,6 +1168,72 @@ describe("checksums (io.forgebox)", () => {
 	});
 });
 
+describe("checksums of io.forgebox versions overlaid onto org.lucee", () => {
+	const target = (v: string) => `org/lucee/spreadsheet-extension/${v}/spreadsheet-extension-${v}.lex`;
+	const alias = (v: string) => `/io/forgebox/cfspreadsheet-extension/${v}/cfspreadsheet-extension-${v}.lex`;
+
+	for (const v of ["3.0.4", "3.0.5"]) {
+		it(`serves the checksums of cfspreadsheet-extension ${v} from org.lucee:spreadsheet-extension ${v}`, async () => {
+			mockFetch({
+				...baseRoutes(),
+				[`${CDN}${target(v)}`]: "spreadsheet-lex-bytes",
+				[`${CDN}${target(v)}.sha1`]: "upstream-sha1"
+			});
+			const lex = await call(alias(v));
+			expect(lex.status).toBe(302);
+			expect(lex.headers.get("location")).toBe(`https://maven.lucee-services.com/${target(v)}`);
+
+			// the upstream checksum file of the target: the same redirect the target path answers
+			const sha1res = await call(alias(v) + ".sha1");
+			const targetSha1 = await call(`/${target(v)}.sha1`);
+			expect(targetSha1.status).toBe(302);
+			expect(sha1res.status).toBe(302);
+			expect(sha1res.headers.get("location")).toBe(targetSha1.headers.get("location"));
+			expect(sha1res.headers.get("location")).toBe(`${PUBLIC_CDN}${target(v)}.sha1`);
+
+			// checksums the upstream does not have are computed from the target artifact
+			for (const [ext, algo] of [["md5", "MD5"], ["sha256", "SHA-256"], ["sha512", "SHA-512"]]) {
+				const res = await call(`${alias(v)}.${ext}`);
+				expect(res.status).toBe(200);
+				expect(await res.text()).toBe(await sha1("spreadsheet-lex-bytes", algo));
+			}
+			// same answers as the target path itself
+			expect(await (await call(`/${target(v)}.md5`)).text()).toBe(await sha1("spreadsheet-lex-bytes", "MD5"));
+			// never fetched over HTTP from the bridge's own hostname
+			expect(calls.some((c) => c.includes("maven.lucee-services.com/org/lucee"))).toBe(false);
+		});
+	}
+
+
+	it("answers 200 with the stored checksum when R2 holds the target checksum (as in production)", async () => {
+		mockFetch(baseRoutes());
+		const t = target("3.0.5");
+		await bindings.ARTIFACTS!.put(t, "spreadsheet-lex-bytes");
+		await bindings.ARTIFACTS!.put(`${t}.sha1`, "9ec7aec5701efbbc62f6a07eed0ed7807e961289");
+		const sha1res = await call(alias("3.0.5") + ".sha1", {}, R2);
+		expect(sha1res.status).toBe(200);
+		expect(await sha1res.text()).toBe("9ec7aec5701efbbc62f6a07eed0ed7807e961289");
+		const md5 = await call(alias("3.0.5") + ".md5", {}, R2);
+		expect(md5.status).toBe(200);
+		expect(await md5.text()).toBe(await sha1("spreadsheet-lex-bytes", "MD5"));
+		expect(calls.some((c) => c.includes("maven.lucee-services.com/org/lucee"))).toBe(false);
+	});
+	it("answers 404 when the target artifact does not exist", async () => {
+		mockFetch(baseRoutes());
+		const res = await call(alias("3.0.5") + ".sha1");
+		expect(res.status).toBe(404);
+		expect(res.headers.get("location")).toBeNull();
+	});
+
+	it("still hashes ForgeBox downloads of versions that are not overlaid", async () => {
+		const download = "https://www.forgebox.io/rest/extension/provider/full/037A27FF-0B80-4CBA-B954BEBD790B460E?version=3%2E0%2E3";
+		mockFetch({ ...baseRoutes(), [download]: "forgebox-lex" });
+		const res = await call(alias("3.0.3") + ".sha1");
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe(await sha1("forgebox-lex"));
+	});
+});
+
 describe("flush", () => {
 	it("is forbidden without a token", async () => {
 		mockFetch(baseRoutes());

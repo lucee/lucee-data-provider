@@ -238,7 +238,17 @@ async function computedChecksumResponse(
 		value = await checksumOfText(await support.buildMinimalPom(artifact.artifactId!, artifact.version!), type);
 	} else if (equalsExt(artifact, "lex")) {
 		const downloadUrl = await support.getDownloadUrl(artifact.artifactId!, artifact.version!);
-		if (downloadUrl.length) value = await store.ofUrl(downloadUrl, type);
+		const bridgePath = sameBridgePath(ctx, downloadUrl);
+		if (bridgePath !== null) {
+			// the download is another path of this bridge (REST version overlays, e.g.
+			// io.forgebox:cfspreadsheet-extension 3.0.4/3.0.5 -> org.lucee:spreadsheet-extension):
+			// fetching that URL over HTTP would call this Worker on its own hostname, so answer that path's checksum here instead
+			const res = await invokePath({ ...ctx, request: new Request(new URL(bridgePath, ctx.request.url)) }, bridgePath + "." + type);
+			// the target path redirects to its checksum file on the upstream: same redirect here
+			if (res.status === 302) return res;
+			if (res.status === 200) value = (await res.text()).trim();
+			else await res.body?.cancel();
+		} else if (downloadUrl.length) value = await store.ofUrl(downloadUrl, type);
 	}
 	if (!value.length) {
 		// may be a checksum still being computed in the background: never let a cache keep this 404
@@ -281,6 +291,31 @@ async function checksumOfUpstream(
 			// failed or too large: the source was answered once already, not asked again for the same request
 			return "";
 	}
+}
+
+/** hostnames the bridge is deployed on (overlay download URLs always name maven.lucee-services.com) */
+const BRIDGE_HOSTS = ["maven.lucee-services.com", "mvn.lucee-services.com"];
+
+/**
+ * Path of a download URL that points back at this bridge (same hostname as the request, one of
+ * BRIDGE_HOSTS, or a hostname in R2_HOSTS); null when the URL is somewhere else or is the requested path itself.
+ */
+function sameBridgePath(ctx: ProxyContext, downloadUrl: string): string | null {
+	if (!downloadUrl.length) return null;
+	let url: URL;
+	try {
+		url = new URL(downloadUrl);
+	} catch {
+		return null;
+	}
+	const host = url.hostname.toLowerCase();
+	const requestUrl = new URL(ctx.request.url);
+	if (host !== requestUrl.hostname.toLowerCase() && !BRIDGE_HOSTS.includes(host) && !ctx.config.r2Hosts.includes(host)) return null;
+	const path = normalizeRequestPath(decodeURIComponent(url.pathname));
+	const own = normalizeRequestPath(requestUrl.pathname);
+	// never resolve a checksum through itself
+	if (own === path || own.startsWith(path + ".")) return null;
+	return path;
 }
 
 function equalsExt(parsed: ParsedPath, ext: string): boolean {
