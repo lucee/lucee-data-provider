@@ -1,0 +1,55 @@
+# Lucee update & extension provider on Cloudflare Workers (replaces Cloud Run lucee-update).
+# Serves static routes, OSGi bundle lookups from R2 (bundles/index.json), core downloads, and
+# ForgeBox redirects natively, with an env-gated fallback to lucee-update-712327080957.europe-west1.run.app (Cloud Run)
+# for pending/unknown bundles and dynamic routes during cutover.
+name = "lucee-update"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+# Uncomment once DNS / Cloud Run cutover is ready:
+# 1. Confirm Cloud Run default URL (https://lucee-update-712327080957.europe-west1.run.app) is reachable (no extra DNS setup required).
+# 2. Upload bundles/index.json (Central-all format) to the lucee-artifacts R2 bucket.
+# 3. Enable routes below and cut over DNS for the 5 hostnames.
+# 4. Monitor structured logs (event="legacy_fallback"); once traffic is zero, set
+#    LEGACY_FALLBACK_ENABLED = "false" and retire Cloud Run.
+# routes = [
+#   { pattern = "update.lucee.org", custom_domain = true },
+#   { pattern = "extension.lucee.org", custom_domain = true },
+#   { pattern = "release.lucee.org", custom_domain = true },
+#   { pattern = "snapshot.lucee.org", custom_domain = true },
+#   { pattern = "stable.lucee.org", custom_domain = true },
+# ]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[observability]
+enabled = true
+
+# Shared bucket with maven-bridge-worker and cdn-worker; holds bundles/index.json
+# and optional pre-generated update JSON files under update/.
+[[r2_buckets]]
+binding = "ARTIFACTS"
+bucket_name = "lucee-artifacts"
+
+[vars]
+# Hostnames served by this worker (LEGACY_FALLBACK_ORIGIN must never be one of them)
+SERVED_HOSTS = "update.lucee.org,extension.lucee.org,release.lucee.org,snapshot.lucee.org,stable.lucee.org"
+# Toggle fallback to Cloud Run for unknown/pending bundles and unmigrated dynamic routes.
+# Set to "false" once structured logs show zero legacy_fallback events.
+LEGACY_FALLBACK_ENABLED = "true"
+LEGACY_FALLBACK_ORIGIN = "https://lucee-update-712327080957.europe-west1.run.app"
+# R2 object key for the frozen OSGi bundle lookup index (Central-all format)
+BUNDLE_INDEX_KEY = "bundles/index.json"
+BUNDLE_INDEX_TTL_SECONDS = "300"
+# Core download & ForgeBox redirect bases
+MAVEN_BRIDGE_URL = "https://maven.lucee-services.com/"
+FORGEBOX_ENGINE_URL = "https://downloads.ortussolutions.com/lucee/lucee/"
+# Cache-Control TTLs (seconds), matching apps/updateserver-maven DownloadCaching.cfc
+DOWNLOAD_CACHE_SECONDS = "86400"
+LATEST_CACHE_SECONDS = "300"
+NOT_FOUND_CACHE_SECONDS = "300"
+CORE_EXISTENCE_CACHE_SECONDS = "86400"
