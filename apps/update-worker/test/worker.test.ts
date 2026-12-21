@@ -345,3 +345,43 @@ describe("pre-generated R2 JSON, dynamic routes, extension provider, droppable &
 		expect((await call("/rest/update/provider/echoDelete", { method: "DELETE" })).status).toBe(200);
 	});
 });
+
+describe("test hostname update-test.lucee.org", () => {
+	const TEST_HOST = "https://update-test.lucee.org";
+
+	async function snapshot(res: Response) {
+		return { status: res.status, headers: [...res.headers.entries()].sort(), body: await res.text() };
+	}
+
+	it.each([
+		"/",
+		"/robots.txt",
+		"/healthcheck/",
+		"/rest/update/provider/download/redis.extension/3.0.0.46/",
+		"/rest/update/provider/download/redis.extension/3.0.0.46/?allowRedirect=false",
+		"/rest/update/provider/download/argon2.extension/1.0.0.5/",
+		"/rest/update/provider/download/no.such.bundle/1.0.0.0/",
+		"/rest/update/provider/core/6.2.1.122/",
+		"/rest/update/provider/forgebox/6.2.1.122",
+		"/rest/update/provider/list-missing",
+		"/rest/update/provider/info/6.2.1.122",
+	])("answers %s exactly like update.lucee.org", async (path) => {
+		await putBundleIndex(SAMPLE_INDEX);
+		await bindings().ARTIFACTS.put("org/lucee/lucee/6.2.1.122/lucee-6.2.1.122.lco", "lco");
+		mockFetch({
+			[LEGACY_ORIGIN + "/rest/update/provider/info/6.2.1.122"]: new Response("legacy", { status: 200 }),
+			"https://maven.lucee-services.com/org/lucee/redis.extension/3.0.0.46/redis.extension-3.0.0.46.jar": "JAR",
+		});
+		const prod = await snapshot(await call(path));
+		const test = await snapshot(await call(path, {}, {}, TEST_HOST));
+		expect(test).toEqual(prod);
+	});
+
+	it("forwards x-forwarded-host update-test.lucee.org to the legacy fallback", async () => {
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		mockFetch({ [LEGACY_ORIGIN + "/rest/update/provider/info/6.2.1.122"]: new Response("{}", { status: 200 }) });
+		const res = await call("/rest/update/provider/info/6.2.1.122", {}, {}, TEST_HOST);
+		expect(res.status).toBe(200);
+		expect(requests[0].headers.get("x-forwarded-host")).toBe("update-test.lucee.org");
+	});
+});

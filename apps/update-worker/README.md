@@ -30,6 +30,10 @@ Every fallback request emits a structured JSON log line (without query strings):
 
 Once logs show zero `legacy_fallback` events, set `LEGACY_FALLBACK_ENABLED = "false"` in `wrangler.toml` and retire the Cloud Run service.
 
+## Test hostname
+
+`update-test.lucee.org` is attached as a Worker custom domain so the worker can be compared side-by-side with the old Cloud Run `update.lucee.org` before DNS cutover. The worker does not branch on the request hostname, so `update-test.lucee.org` is served exactly like `update.lucee.org` (only `x-forwarded-host` sent to the legacy fallback differs). The five production hostnames stay disabled until cutover.
+
 ## Cutover steps
 
 1. Confirm Cloud Run's default URL (`https://lucee-update-712327080957.europe-west1.run.app`) is reachable (no extra DNS setup required).
