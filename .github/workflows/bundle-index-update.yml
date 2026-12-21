@@ -1,0 +1,155 @@
+name: Bundle index update
+
+# Updates bundles/index.json in the R2 bucket lucee-artifacts, the frozen OSGi bundle lookup index read by the
+# Cloudflare update worker for /rest/update/provider/download/<bundle>/<version>/ (see scripts/bundle-index/FORMAT.md).
+#
+# Called by the release workflows of lucee/Lucee after they publish to R2:
+#   - "Upload Maven jar" (upload-maven-jar.yml): passes the uploaded jar(s)
+#   - "Extension S3 upload" (extension-s3-upload.yml, called by the extension release workflows): passes the published .lex
+# and can be run by hand (workflow_dispatch), e.g. to seed the index, to promote pending-upload entries after the
+# bundle backfill, or to add a bundle that was published some other way.
+#
+# The script reads the current index with its ETag, merges the new (Bundle-SymbolicName, Bundle-Version) entries
+# idempotently, validates the schema and writes it back with If-Match, retrying when another run wrote in between.
+# When the index does not exist yet, it is seeded from scripts/bundle-index/bundle-index.seed.json (Central-all variant).
+# A bundle jar that is only inside a .lex is published first as org.lucee:<Bundle-SymbolicName>:<Bundle-Version>,
+# never overwriting an existing jar.
+#
+# Needs the org variables R2_ENDPOINT and R2_BUCKET (optional R2_PREFIX) and, unless dry_run, the org secrets
+# R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. A dry run without credentials reads the index from its public URL.
+
+on:
+  workflow_dispatch:
+    inputs:
+      jars:
+        description: 'Bundle jars: https URLs or org.lucee:<artifactId>:<version>, comma or newline separated'
+        required: false
+        type: string
+      lexes:
+        description: 'Extension .lex files (full, not -lite): https URLs or org.lucee:<artifactId>:<version>, comma or newline separated'
+        required: false
+        type: string
+      batch_url:
+        description: 'Batch list of the "Upload Maven jar" workflow (https URL of the CSV or JSON list)'
+        required: false
+        type: string
+      promote_pending:
+        description: 'Make pending-upload entries resolved when their target jar is published with the same sha1'
+        required: false
+        type: boolean
+        default: false
+      publish_missing:
+        description: 'Publish a bundle jar that is only inside a .lex as org.lucee:<Bundle-SymbolicName>:<Bundle-Version>'
+        required: false
+        type: boolean
+        default: true
+      dry_run:
+        description: 'Dry run: only report what would change'
+        required: false
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      jars:
+        required: false
+        type: string
+        default: ''
+      lexes:
+        required: false
+        type: string
+        default: ''
+      batch_url:
+        required: false
+        type: string
+        default: ''
+      promote_pending:
+        required: false
+        type: boolean
+        default: false
+      publish_missing:
+        required: false
+        type: boolean
+        default: true
+      dry_run:
+        required: false
+        type: boolean
+        default: false
+      scripts_ref:
+        description: 'lucee/lucee-data-provider ref to load the script from; keep it equal to the @ref of the uses: line'
+        required: false
+        type: string
+        default: 'main'
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+  pull_request:
+    paths:
+      - 'scripts/bundle-index-update*'
+      - 'scripts/bundle-index/**'
+      - 'scripts/publish-lex-bundles-to-r2.mjs'
+      - '.github/workflows/bundle-index-update.yml'
+
+# index writes are serialized here as well; the ETag check in the script covers runs from other repositories
+concurrency:
+  group: bundle-index-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit tests
+        run: node --test scripts/bundle-index-update.test.mjs
+
+  update:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.scripts_ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update bundles/index.json
+        env:
+          JARS: ${{ inputs.jars }}
+          LEXES: ${{ inputs.lexes }}
+          BATCH_URL: ${{ inputs.batch_url }}
+          PROMOTE_PENDING: ${{ inputs.promote_pending }}
+          PUBLISH_MISSING: ${{ inputs.publish_missing }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PREFIX: ${{ vars.R2_PREFIX }}
+          R2_ACCESS_KEY_ID: ${{ inputs.dry_run == false && secrets.R2_ACCESS_KEY_ID || '' }}
+          R2_SECRET_ACCESS_KEY: ${{ inputs.dry_run == false && secrets.R2_SECRET_ACCESS_KEY || '' }}
+        run: |
+          args=()
+          add_list() { # $1 flag, $2 list separated by commas, spaces or newlines
+            local item
+            while IFS= read -r item || [ -n "$item" ]; do
+              item="$(echo "$item" | xargs)"
+              [ -n "$item" ] && args+=("$1" "$item")
+            done < <(printf '%s' "$2" | tr ', ' '\n\n')
+          }
+          add_list --jar "$JARS"
+          add_list --lex "$LEXES"
+          [ -z "$BATCH_URL" ] || args+=(--batch-url "$BATCH_URL")
+          [ "$PROMOTE_PENDING" != "true" ] || args+=(--promote-pending)
+          [ "$PUBLISH_MISSING" != "false" ] || args+=(--no-publish-missing)
+          [ "$DRY_RUN" != "true" ] || args+=(--dry-run)
+          echo "node scripts/bundle-index-update.mjs ${args[*]}"
+          node scripts/bundle-index-update.mjs "${args[@]}"
