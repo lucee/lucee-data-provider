@@ -32,11 +32,11 @@ import { sortVersions } from "./maven-version";
 import {
 	artifactFromR2Key,
 	eventObjectKeys,
-	listArtifactIds,
-	listArtifactVersions,
-	listDirectoryEntries,
+	MavenTreeIndex,
+	scanMavenTrees,
+	TREE_KV_TTL_SECONDS,
+	type StoredMavenTree,
 	listRootsFromConfig,
-	listVersionFiles,
 	type R2ObjectEntry
 } from "./r2-metadata";
 import { createUpstreamFetcher, type UpstreamFetcher } from "./s3-upstream";
@@ -424,6 +424,78 @@ export class RuntimeIo implements SupportIo {
 		await this.syncAll(supports);
 	}
 
+	// --- tree index: every key of the release and SNAPSHOT trees, scanned once and kept in KV ---
+
+	private readonly trees = new Map<string, Promise<MavenTreeIndex | undefined>>();
+
+	private async treeKvKey(support: BridgeSupport): Promise<string> {
+		const [cacheGen, metaGen] = await Promise.all([this.getGeneration(), this.getMetadataGeneration()]);
+		return `r2-tree:${cacheGen}:${metaGen}:${support.groupPath}`;
+	}
+
+	/**
+	 * Scans both Maven trees (one paginated listing each, 1000 keys per page) and stores the key list in KV.
+	 * unless the stored one already holds the same keys. Returns the fresh index.
+	 */
+	private async scanAndStoreTree(support: BridgeSupport, bucket: R2Bucket): Promise<MavenTreeIndex> {
+		const scan = await scanMavenTrees(bucket, support.groupPath, listRootsFromConfig(this.config));
+		const key = await this.treeKvKey(support);
+		const value: StoredMavenTree = { generatedAt: new Date().toISOString(), scan };
+		// kept well beyond the refresh interval; the generations in the key drop it on flush / cleanup
+		await this.env.BRIDGE_CACHE.put(key, JSON.stringify(value), { expirationTtl: TREE_KV_TTL_SECONDS });
+		const index = new MavenTreeIndex(scan);
+		this.trees.set(support.groupPath, Promise.resolve(index));
+		return index;
+	}
+
+	/**
+	 * The tree index for generated listings and metadata. Uses the copy in KV while it is younger than
+	 * METADATA_GENERATE_TTL_MINUTES; otherwise rescans R2. The hourly cron and the upload queue refresh it.
+	 * undefined when there is no bucket (callers then see no artifacts, as before).
+	 */
+	private treeIndex(support: BridgeSupport): Promise<MavenTreeIndex | undefined> {
+		let pending = this.trees.get(support.groupPath);
+		if (!pending) {
+			pending = this.loadTreeIndex(support).catch((e) => {
+				this.trees.delete(support.groupPath);
+				throw e;
+			});
+			this.trees.set(support.groupPath, pending);
+		}
+		return pending;
+	}
+
+	private async loadTreeIndex(support: BridgeSupport): Promise<MavenTreeIndex | undefined> {
+		const bucket = this.artifacts;
+		if (!bucket) return undefined;
+		const ttl = this.config.metadataGenerateTtlSeconds;
+		const stored = await this.env.BRIDGE_CACHE.get<StoredMavenTree>(await this.treeKvKey(support), "json");
+		if (stored && (ttl <= 0 || Date.now() - Date.parse(stored.generatedAt) < ttl * 1000)) {
+			return new MavenTreeIndex(stored.scan);
+		}
+		return this.scanAndStoreTree(support, bucket);
+	}
+
+	/**
+	 * Upload queue: adds the created keys to the stored tree index, so new files show up without waiting
+	 * for the next scan. One KV read and at most one KV write per batch; no R2 list.
+	 */
+	private async addKeysToTree(support: BridgeSupport, keys: string[]): Promise<void> {
+		if (!this.artifacts || !keys.length) return;
+		const kvKey = await this.treeKvKey(support);
+		const stored = await this.env.BRIDGE_CACHE.get<StoredMavenTree>(kvKey, "json");
+		// nothing stored yet: the next reader scans R2, which already has the new objects
+		if (!stored) return;
+		const index = new MavenTreeIndex(stored.scan);
+		const roots = listRootsFromConfig(this.config);
+		let changed = false;
+		for (const key of keys) if (index.addKey(key, support.groupPath, roots)) changed = true;
+		if (!changed) return;
+		const value: StoredMavenTree = { generatedAt: stored.generatedAt, scan: index.scan };
+		await this.env.BRIDGE_CACHE.put(kvKey, JSON.stringify(value), { expirationTtl: TREE_KV_TTL_SECONDS });
+		this.trees.set(support.groupPath, Promise.resolve(index));
+	}
+
 	// --- generated org.lucee metadata (R2 listings, optional union with the upstream file) ---
 
 	private shouldGenerateMetadata(support: BridgeSupport, rel: string): boolean {
@@ -481,9 +553,10 @@ export class RuntimeIo implements SupportIo {
 		const notFound = () => new BridgeError(`Not found [${path}]`, UPSTREAM_NOT_FOUND);
 		const bucket = this.artifacts;
 		if (!bucket || isRetiredArtifactId(target.artifactId)) throw notFound();
-		const roots = listRootsFromConfig(this.config);
+		const tree = await this.treeIndex(support);
+		if (!tree) throw notFound();
 		if (target.kind === "artifact-index") {
-			const versions = sortVersions(await listArtifactVersions(bucket, support.groupPath, target.artifactId, roots));
+			const versions = sortVersions(tree.versions(target.artifactId));
 			if (!versions.length) throw notFound();
 			const title = `${encodeForHtml(support.groupId)}:${encodeForHtml(target.artifactId)}`;
 			const lines = ['<a href="maven-metadata.xml">maven-metadata.xml</a>\n'];
@@ -491,7 +564,7 @@ export class RuntimeIo implements SupportIo {
 			return { body: renderListingPage(title, title, lines), contentType: contentTypeForPath(path) };
 		}
 		const version = target.version!;
-		const files = await listVersionFiles(bucket, support.groupPath, target.artifactId, version, roots);
+		const files = tree.versionFiles(target.artifactId, version);
 		if (!files.length) throw notFound();
 		const isSnapshot = version.toUpperCase().endsWith("-SNAPSHOT");
 		if (target.kind === "version-index") {
@@ -618,23 +691,23 @@ export class RuntimeIo implements SupportIo {
 	}
 
 	private async r2Versions(support: BridgeSupport, artifactId: string): Promise<string[]> {
-		const bucket = this.artifacts;
-		if (!bucket) return [];
-		return listArtifactVersions(bucket, support.groupPath, artifactId, listRootsFromConfig(this.config));
+		const tree = await this.treeIndex(support);
+		return tree ? tree.versions(artifactId) : [];
 	}
 
 	private async r2ArtifactIds(support: BridgeSupport): Promise<string[]> {
-		const bucket = this.artifacts;
-		if (!bucket) return [];
-		const ids = await listArtifactIds(bucket, support.groupPath, listRootsFromConfig(this.config));
-		return ids.filter((id) => !isRetiredArtifactId(id));
+		const tree = await this.treeIndex(support);
+		if (!tree) return [];
+		return tree.artifactIds().filter((id) => !isRetiredArtifactId(id));
 	}
 
 	private async r2DirectoryEntries(support: BridgeSupport): Promise<DirectoryEntry[]> {
-		const bucket = this.artifacts;
-		if (!bucket) return [];
-		const entries = await listDirectoryEntries(bucket, support.groupPath, listRootsFromConfig(this.config));
-		return entries.filter((e) => !isRetiredArtifactId(e.name));
+		const tree = await this.treeIndex(support);
+		if (!tree) return [];
+		return tree
+			.artifactIds()
+			.filter((id) => !isRetiredArtifactId(id))
+			.map((name) => ({ name }));
 	}
 
 	private async upstreamText(support: BridgeSupport, rel: string): Promise<string | undefined> {
@@ -758,6 +831,10 @@ export class RuntimeIo implements SupportIo {
 
 	/** Hourly safety net: rebuild every generated file from the current R2 listing (and upstream, in merge mode). */
 	async rebuildAllGenerated(support: BridgeSupport): Promise<void> {
+		// one scan of both trees per hourly run; everything below reads the stored key list
+		if (this.artifacts && this.config.metadataSource !== "upstream") {
+			await this.scanAndStoreTree(support, this.artifacts);
+		}
 		const ids = new Set(await this.r2ArtifactIds(support));
 		if (this.config.metadataSource === "merge") {
 			const xml = await this.upstreamText(support, `${support.groupPath}/maven-metadata.xml`);
@@ -783,7 +860,10 @@ export class RuntimeIo implements SupportIo {
 				const hit = artifactFromR2Key(key, support.groupPath, roots);
 				if (hit) ids.add(hit.artifactId);
 			}
-			if (ids.size) await this.rebuildAffectedMetadata(support, ids);
+			if (ids.size) {
+				await this.addKeysToTree(support, keys);
+				await this.rebuildAffectedMetadata(support, ids);
+			}
 		}
 		for (const message of batch.messages) message.ack();
 	}
