@@ -6,6 +6,7 @@
 //   /data/<key>          the index files in R2 (binding DATA)
 //   /healthcheck[/]      OK
 import { findCore, coreLinks, versionType, versionLinksHtml, latestDisplayVersion, extensionLexUrl } from "../public/js/lib.mjs";
+import { handleCustomJarRequest } from "./custom-jar.mjs";
 
 // extensionless asset paths: with html_handling "auto-trailing-slash" a request for /x.html is redirected to /x
 const PAGES = {
@@ -13,7 +14,8 @@ const PAGES = {
 	"/versions.cfm": "/versions",
 	"/extension.cfm": "/extension",
 	"/changelog.cfm": "/changelog",
-	"/lucli.cfm": "/lucli"
+	"/lucli.cfm": "/lucli",
+	"/customize.cfm": "/customize"
 };
 
 const DATA_KEY = /^[A-Za-z0-9][A-Za-z0-9._\/-]*\.(json|png)$/;
@@ -99,6 +101,9 @@ export default {
 			return new Response(res.body, res);
 		}
 		if (path.startsWith("/data/")) return serveData(env, request, path.slice(6));
+		if (path === "/api/custom-jar" || path === "/api/custom-jar.sha256" || path === "/api/custom-jar/recipe") {
+			return handleCustomJarRequest(request, env, readData);
+		}
 		switch (path.toLowerCase()) {
 			case "/download.cfm": {
 				const t = await downloadTarget(env, url.searchParams);
