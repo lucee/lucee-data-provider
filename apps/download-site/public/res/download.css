@@ -929,3 +929,197 @@ lucee-header a:hover { text-decoration: none; }
 /* one-liners wrap instead of scrolling sideways */
 .lucli-install .code-block pre,
 .lucli-more .code-block pre { white-space: pre-wrap; word-break: break-word; }
+
+
+/* ── Custom Lucee 9 JAR Builder (/customize) ── */
+.customizer-header { margin-bottom: 24px; }
+.customizer-header h1 { margin: 8px 0 8px; }
+
+.customizer-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+	gap: 24px;
+	align-items: start;
+}
+
+@media (max-width: 900px) {
+	.customizer-grid { grid-template-columns: 1fr; }
+}
+
+.customizer-card {
+	background: var(--bg);
+	border: 1px solid var(--lines);
+	border-radius: var(--radius);
+	padding: 20px;
+	margin-bottom: 20px;
+	box-shadow: var(--shadow);
+}
+
+.sticky-card { position: sticky; top: 20px; }
+
+.customizer-card-title {
+	font-size: 17px;
+	font-weight: 600;
+	margin-bottom: 14px;
+}
+
+.customizer-core-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 20px;
+	align-items: center;
+}
+
+.customizer-select,
+.customizer-input,
+.customizer-ver-select {
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--lines-bright);
+	border-radius: 6px;
+	padding: 8px 10px;
+	font-size: 14px;
+}
+
+.customizer-select { min-width: 240px; }
+.customizer-input { flex: 1; min-width: 180px; }
+.customizer-ver-select { padding: 4px 8px; font-size: 13px; max-width: 160px; }
+
+.customizer-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.preset-row {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+}
+
+@media (max-width: 520px) {
+	.preset-row { grid-template-columns: 1fr; }
+}
+
+.preset-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	padding: 10px 12px;
+	background: var(--bright);
+	color: var(--text);
+	border: 1px solid var(--lines);
+	border-radius: 6px;
+	cursor: pointer;
+	text-align: left;
+	font-size: 14px;
+}
+
+.preset-btn span { font-size: 12px; color: var(--muted); }
+.preset-btn.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+
+.customizer-ext-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.customizer-search-row {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.customizer-ext-list {
+	max-height: 460px;
+	overflow-y: auto;
+	border: 1px solid var(--lines);
+	border-radius: 6px;
+}
+
+.customizer-ext-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 9px 12px;
+	border-bottom: 1px solid var(--lines);
+}
+
+.customizer-ext-row:last-child { border-bottom: none; }
+.customizer-ext-row.selected { background: var(--bright); }
+
+.customizer-ext-label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	cursor: pointer;
+	min-width: 0;
+	flex: 1;
+}
+
+.customizer-ext-info {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.customizer-ext-info strong { font-size: 14px; }
+.customizer-ext-info code { font-size: 12px; color: var(--muted); word-break: break-all; }
+
+.customizer-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin: 14px 0;
+}
+
+.customizer-download-btn { flex: 1; text-align: center; }
+
+.btn-secondary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 8px 14px;
+	border-radius: 6px;
+	border: 1px solid var(--lines-bright);
+	background: var(--bright);
+	color: var(--text);
+	font-size: 14px;
+	cursor: pointer;
+	text-decoration: none;
+}
+
+.btn-secondary:hover { text-decoration: none; border-color: var(--primary); }
+
+.customizer-manifest-note {
+	background: var(--bright);
+	border: 1px solid var(--lines);
+	border-radius: 6px;
+	padding: 12px;
+	font-size: 13px;
+	margin-bottom: 14px;
+}
+
+.customizer-manifest-note ul { margin: 6px 0 0 18px; }
+.customizer-manifest-note li { margin-bottom: 4px; }
+
+.customizer-field { margin-top: 12px; }
+.customizer-field-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+
+.customizer-details { margin-top: 14px; }
+.customizer-details summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--primary); }
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+}

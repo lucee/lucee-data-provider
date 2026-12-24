@@ -486,6 +486,9 @@ export function versionLinksHtml(entry) {
 		if (!links[t]) continue;
 		h += `<a href="${esc(links[t])}" class="has-tooltip" data-tooltip="${esc(DL_INFO[t])}">${esc(CORE_LABELS[t])}</a>`;
 	}
+	if (links.jar && parseInt(baseVersion(entry.v).split(".")[0], 10) >= 9) {
+		h += `<a href="/customize?core=${encodeURIComponent(entry.v)}" class="has-tooltip" data-tooltip="Build a custom Lucee 9 lucee.jar with selected extensions bundled">Customize</a>`;
+	}
 	h += `<a href="${esc(dockerUrl(entry.v))}" target="_blank" class="has-tooltip" data-tooltip="${esc(DL_INFO.docker)}">Docker</a>`;
 	h += `<a href="/changelog.cfm?${q}" class="dl-changelog has-tooltip" data-tooltip="Changelog — issues fixed in this version">Changelog</a>`;
 	return h + "</div>";

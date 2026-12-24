@@ -25,3 +25,17 @@ bucket_name = "lucee-download-data"
 
 [observability]
 enabled = true
+
+# Optional dedicated R2 bucket for cached custom Lucee 9 JARs (e.g. with a 90-day lifecycle rule).
+# When omitted, custom-jars/<hash>.jar and .sha256 are cached in the DATA bucket above.
+# [[r2_buckets]]
+# binding = "CUSTOM_JARS"
+# bucket_name = "lucee-custom-jars"
+
+# Optional Cloudflare Workers Rate Limiting binding for uncached custom JAR builds
+# (recommended alongside a Cloudflare WAF Rate Limiting rule on /api/custom-jar*):
+# [[unsafe.bindings]]
+# name = "CUSTOM_JAR_LIMITER"
+# type = "ratelimit"
+# namespace_id = "1001"
+# simple = { limit = 10, period = 60 }
