@@ -121,14 +121,26 @@ async function r2Send(cfg, method, key, opts) {
 
 // ---------------------------------------------------------------- index stores
 
+/** The strong form of an ETag: a weak tag W/"x" becomes "x" (same value, If-Match needs the strong form). */
+export function strongEtag(etag) {
+	if (!etag) return null;
+	const e = etag.trim().replace(/^W\//, "");
+	return e.startsWith('"') ? e : '"' + e + '"';
+}
+
 /** The index in R2: read with its ETag, written with If-Match (or If-None-Match: * when created). */
 export class R2Store {
 	constructor(cfg, key) { this.cfg = cfg; this.key = cfg.prefix + key; this.name = `R2 ${cfg.bucket}/${this.key}`; this.writable = true; }
 	async read() {
-		const res = await r2Send(this.cfg, "GET", this.key);
+		// Ask for the stored bytes: when the client accepts gzip, Cloudflare may compress the response and return a
+		// weak ETag (W/"..."). If-Match uses strong comparison, so a weak ETag never matches and every write of an
+		// existing index fails with 412, which looked like "changed by another run".
+		const res = await r2Send(this.cfg, "GET", this.key, { headers: { "accept-encoding": "identity" } });
 		if (res.status === 404) return { text: null, etag: null };
 		if (!res.ok) throw new Error(`R2 GET ${this.key} HTTP ${res.status}`);
-		return { text: await res.text(), etag: res.headers.get("etag") };
+		const etag = strongEtag(res.headers.get("etag"));
+		if (!etag) throw new Error(`R2 GET ${this.key} returned no ETag, cannot write the index safely`);
+		return { text: await res.text(), etag };
 	}
 	async write(text, etag) {
 		const headers = { "content-type": "application/json" };

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import {
 	validateIndex, mergeEntry, parseBatch, inputUrl, rawSearchPaths, bundlesOfLexAll, mavenCoordsOfPath,
-	locateBundle, latestVersion, refreshLatest, run, parseArgs, serializeIndex, sha1, FileStore, DEFAULT_SEED, countIndex
+	locateBundle, latestVersion, refreshLatest, run, parseArgs, serializeIndex, sha1, FileStore, DEFAULT_SEED, countIndex, R2Store, strongEtag
 } from "./bundle-index-update.mjs";
 
 // ---------------------------------------------------------------- helpers: minimal stored zip writer
@@ -264,4 +264,34 @@ test("FileStore write detects a concurrent change (optimistic lock)", async () =
 
 test("a real run without R2 credentials needs --dry-run", async () => {
 	await assert.rejects(run(parseArgs([]), {}, () => {}), /R2 credentials missing/);
+});
+
+test("strongEtag turns a weak ETag into the strong form used by If-Match", () => {
+	assert.equal(strongEtag('W/"abc123"'), '"abc123"');
+	assert.equal(strongEtag('"abc123"'), '"abc123"');
+	assert.equal(strongEtag("abc123"), '"abc123"');
+	assert.equal(strongEtag(null), null);
+});
+
+test("R2Store reads the index uncompressed and writes it back with If-Match on the strong ETag", async () => {
+	const cfg = { endpoint: "https://r2.example.invalid", bucket: "lucee-artifacts", accessKeyId: "k", secretAccessKey: "s", prefix: "" };
+	const store = new R2Store(cfg, "bundles/index.json");
+	const calls = [];
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = async (url, init) => {
+		calls.push({ method: init.method, headers: init.headers });
+		if (init.method === "GET") return new Response('{"bundles":{}}', { status: 200, headers: { etag: 'W/"e1"' } });
+		return new Response("", { status: 200 });
+	};
+	try {
+		const { text, etag } = await store.read();
+		assert.equal(text, '{"bundles":{}}');
+		assert.equal(etag, '"e1"');
+		assert.equal(calls[0].headers["accept-encoding"], "identity");
+		assert.equal(await store.write('{"bundles":{}}', etag), true);
+		assert.equal(calls[1].headers["if-match"], '"e1"');
+		assert.equal(calls[1].headers["if-none-match"], undefined);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
 });
