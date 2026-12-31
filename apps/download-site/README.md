@@ -124,3 +124,19 @@ Publishing workflows can ask for an update right away:
     GH_TOKEN: ${{ secrets.DOWNLOAD_INDEX_DISPATCH_TOKEN }}
   run: gh api repos/lucee/lucee-data-provider/dispatches -f event_type=download-index -f "client_payload[reason]=${{ github.repository }} ${{ github.ref_name }}"
 ```
+
+
+## Custom Lucee 9 JAR Builder (`/customize`, `/api/custom-jar`)
+
+- **UI**: `/customize` (also `/customize.cfm`) lets users pick a Lucee 9.0+ core version, a preset (`minimal`, `web`, `full`), or individual extensions, and generates both a reproducible pinned permalink and a rolling permalink, plus `.CFConfig.json` and `curl` equivalents.
+- **API**:
+  - `GET /api/custom-jar?core=9.0.x.y&ext=s3-extension@2.2.0.12,...` — builds (without recompressing existing JAR entries), caches in R2 under `custom-jars/<recipeHash>.jar`, and serves the custom JAR with `Cache-Control: public, max-age=31536000, immutable`. Rolling queries (`?core=9.0&preset=web`) return a `302` to the canonical pinned URL.
+  - `GET /api/custom-jar.sha256?...` — serves the matching SHA-256 checksum line (`sha256sum -c`).
+  - `GET /api/custom-jar/recipe?...` — returns resolved JSON metadata, manifest changes, and scriptable equivalents.
+- **What changes inside the JAR**:
+  - `META-INF/MANIFEST.MF`: sets `Require-Extension`, sets `Extensions-Config-Only: false` when extensions are selected (so Lucee 9 installs bundled extensions on startup unless overridden by `LUCEE_EXTENSIONS_CONFIG_ONLY=true`), and records `Lucee-Custom-Recipe` / `Lucee-Custom-Permalink`.
+  - `extensions/`: bundles each selected `.lex` as `STORE` under `extensions/mvn_<groupId>_<artifactId>_<version>.lex` and writes `extensions/.index`.
+  - Strips any JAR signature files (`META-INF/*.SF`, `*.RSA`, `*.DSA`, `*.EC`) if present.
+- **Caching & rate limiting**:
+  - Cached in `env.CUSTOM_JARS` if bound, otherwise `env.DATA` under `custom-jars/`.
+  - Recommend adding a Cloudflare WAF Rate Limiting rule on `/api/custom-jar*` (e.g. 10 uncached requests/min per IP) and/or binding `CUSTOM_JAR_LIMITER` in `wrangler.toml`.

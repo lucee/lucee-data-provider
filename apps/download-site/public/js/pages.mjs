@@ -73,6 +73,7 @@ function trackCard(t, kind, core) {
 		${releasesLink}
 		<span class="footer-sep">|</span>
 		<a href="/versions.cfm?track=${snapTrack}&amp;minor=${enc(t.minor)}&amp;type=snapshot">All snapshots</a>
+		${parseInt(t.minor, 10) >= 9 ? `<span class="footer-sep">|</span><a href="/customize?core=${enc(t.version)}">Customize</a>` : ""}
 		<a href="/changelog.cfm?version=${enc(t.version)}" class="track-changelog-link">Changelog</a>
 	</div>
 </article>`;
