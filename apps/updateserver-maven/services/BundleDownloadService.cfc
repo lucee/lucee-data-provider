@@ -42,6 +42,8 @@ component accessors=true {
 		, "net.sourceforge.jtds": [ "jtds" ]
 		, "image.extension": [ "org.lucee.image.extension" ]
 		, "org.lucee.image.extension": [ "image.extension" ]
+		, "hibernate.extension": [ "org.lucee.hibernate.extension" ]
+		, "org.lucee.hibernate.extension": [ "hibernate.extension" ]
 	};
 
 	/**

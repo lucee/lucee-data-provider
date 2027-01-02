@@ -675,6 +675,18 @@ async function pass(opts, store, ctx, log) {
 		log(msg, "WARN");
 	}
 	const before = serializeIndex(idx);
+	// existing indexes are not re-seeded: add the Hibernate aliases there too
+	if (isObj(idx.aliases)) {
+		for (const [name, alias] of [
+			["hibernate.extension", "org.lucee.hibernate.extension"],
+			["org.lucee.hibernate.extension", "hibernate.extension"]
+		]) {
+			const key = findName(idx.aliases, name) ?? name;
+			const list = idx.aliases[key];
+			if (list === undefined) idx.aliases[key] = [alias];
+			else if (Array.isArray(list) && !list.some((a) => String(a).toLowerCase() === alias)) list.push(alias);
+		}
+	}
 	const rows = [];
 	const touched = new Set();
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -293,5 +293,33 @@ test("R2Store reads the index uncompressed and writes it back with If-Match on t
 		assert.equal(calls[1].headers["if-none-match"], undefined);
 	} finally {
 		globalThis.fetch = realFetch;
+	}
+});
+
+test("run: adds the Hibernate aliases to an existing index once", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "bundle-index-hibernate-"));
+	try {
+		const indexFile = join(dir, "index.json");
+		const start = seedIndex();
+		start.aliases = { "image.extension": ["org.lucee.image.extension"] };
+		writeFileSync(indexFile, serializeIndex(start));
+
+		const dry = await run(parseArgs(["--index-file", indexFile, "--dry-run"]), {}, () => {});
+		assert.equal(dry.changed, true);
+		assert.deepEqual(JSON.parse(readFileSync(indexFile, "utf8")), start);
+
+		await run(parseArgs(["--index-file", indexFile]), {}, () => {});
+		const idx = JSON.parse(readFileSync(indexFile, "utf8"));
+		assert.deepEqual(idx.aliases, {
+			"image.extension": ["org.lucee.image.extension"],
+			"hibernate.extension": ["org.lucee.hibernate.extension"],
+			"org.lucee.hibernate.extension": ["hibernate.extension"]
+		});
+		assert.deepEqual(idx.bundles, start.bundles);
+
+		const again = await run(parseArgs(["--index-file", indexFile]), {}, () => {});
+		assert.equal(again.changed, false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

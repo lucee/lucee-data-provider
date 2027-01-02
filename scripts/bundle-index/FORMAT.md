@@ -12,7 +12,7 @@ findBundle (services/BundleDownloadService.cfc) runs these steps in order:
 2. **bucket**: the old S3 bundle bucket. bundleS3Root is empty in the Maven-only mode, so this step does nothing today.
 3. **simple**: MavenMatcher.getMatch. Only for names in mavenMappings.json (175 names). It reads the Maven Central maven-metadata.xml of the mapped group:artifact and matches the requested version exactly. If there is no exact match and the requested version ends in ".0", it also accepts the version without that ".0" (OSGi adds a zero). For version "latest" it takes the metadata's <latest>.
 4. **raw**: MavenMatcher raw search. It tries a list of Maven paths (rawSearchPaths) in repo1.maven.org, raw.githubusercontent.com/lucee/mvn, maven.lucee-services.com and oss.sonatype.org snapshots. The paths include org/lucee/<Bundle-SymbolicName>/<Bundle-Version>/..., which is where the "Upload Maven jar" workflow writes. The version is used exactly as requested. For "latest" it reads <release> or <latest> from org/lucee/<name>/maven-metadata.xml on maven.lucee-services.com.
-5. **alias**: known Bundle-SymbolicName synonyms, from _bundleNameAliases: jtds and net.sourceforge.jtds, image.extension and org.lucee.image.extension. Each alias runs steps 1 to 4.
+5. **alias**: known Bundle-SymbolicName synonyms, from _bundleNameAliases: jtds and net.sourceforge.jtds, image.extension and org.lucee.image.extension, hibernate.extension and org.lucee.hibernate.extension. Each alias runs steps 1 to 4.
 6. **rename**: if the name contains "-", replace every "-" with "."; otherwise, if it contains ".", replace every "." with "-". The renamed name runs steps 1 to 4. Aliases are not tried again for the renamed name.
 7. **bundleCache**: the jar in GCS lucee_downloads under provider/bundles/<name>-<version>.jar. It answers a 302 only if BUNDLE_CACHE_PUBLIC_URL is set. It is not set, so the provider streams the jar with 200.
 8. **lex**: find the extension .lex (extension listing by file name, or MavenMatcher.findLexUrls, which also uses lexBundles.json), unpack it, store its OSGi jars in the bundle cache and answer from there (streamed, 200).
@@ -33,7 +33,8 @@ One JSON object, bundle-index.json, stored as one R2 object, for example bundles
   "generated": "2026-12-16 11:45 (Europe/Zurich)",
   "lookup": { "nameMatch": "case-insensitive", "versionMatch": "exact, case-sensitive; ...", "order": [...] },
   "aliases": { "jtds": ["net.sourceforge.jtds"], "net.sourceforge.jtds": ["jtds"],
-               "image.extension": ["org.lucee.image.extension"], "org.lucee.image.extension": ["image.extension"] },
+               "image.extension": ["org.lucee.image.extension"], "org.lucee.image.extension": ["image.extension"],
+               "hibernate.extension": ["org.lucee.hibernate.extension"], "org.lucee.hibernate.extension": ["hibernate.extension"] },
   "lexBundles": { "mssqljdbc4": ["mssql-jdbc-extension"], "...": [] },
   "decisions": { "centralIdenticalLive404": "keep-404" },
   "bundles": {
@@ -108,7 +109,7 @@ Version case: the served jar decides. Maven paths are case-sensitive, so a raw h
 
 ## 4. Alias table
 
-- aliases: the four synonyms from _bundleNameAliases, verbatim. They are applied only when the requested name and version have no entry of their own.
+- aliases: the six synonyms from _bundleNameAliases, verbatim. They are applied only when the requested name and version have no entry of their own.
 - The rename rule is not a table. It is computed, as in the code.
 - lexBundles (mssqljdbc4, jtds, net.sourceforge.jtds to the mssql-jdbc-extension or jtds-jdbc-extension .lex) is only used by the lex step to find a .lex. It is kept in the file for reference and is not used by the Worker lookup.
 - lucee.image.extension is not an alias of image.extension. image.extension/1.0.0.47-SNAPSHOT is 404 live, while lucee.image.extension/1.0.0.47-SNAPSHOT is 200.

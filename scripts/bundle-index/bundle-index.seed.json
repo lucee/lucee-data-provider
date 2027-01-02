@@ -31,6 +31,12 @@
   ],
   "org.lucee.image.extension": [
    "image.extension"
+  ],
+  "hibernate.extension": [
+   "org.lucee.hibernate.extension"
+  ],
+  "org.lucee.hibernate.extension": [
+   "hibernate.extension"
   ]
  },
  "lexBundles": {
