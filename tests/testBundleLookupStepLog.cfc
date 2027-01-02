@@ -134,6 +134,27 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="data-provider" {
 				expect( ArrayToList( matcher.calls ) ).toBe( "image.extension|simple,image.extension|raw,org.lucee.image.extension|simple" );
 			});
 
+			it( title="hibernate.extension and org.lucee.hibernate.extension are aliases in both directions", body=function() {
+				var legacyUrl = "https://maven.lucee-services.com/org/lucee/hibernate.extension/3.5.5.89/hibernate.extension-3.5.5.89.jar";
+				var renamedUrl = "https://repo1.maven.org/maven2/org/lucee/hibernate-extension/5.6.15.24/hibernate-extension-5.6.15.24.jar";
+				var matcher = new BundleLookupMatcherStub( { "org.lucee.hibernate.extension": { url=renamedUrl, raw=false } } );
+				var service = _service( matcher );
+
+				expect( service.findBundle( "hibernate.extension", "5.6.15.24" ).url ).toBe( renamedUrl );
+				expect( service.getLastLookup().hit ).toBe( "alias" );
+
+				var reverse = _service( new BundleLookupMatcherStub( { "hibernate.extension": { url=legacyUrl, raw=false } } ) );
+				expect( reverse.findBundle( "org.lucee.hibernate.extension", "3.5.5.89" ).url ).toBe( legacyUrl );
+				expect( reverse.getLastLookup().hit ).toBe( "alias" );
+
+				var both = _service( new BundleLookupMatcherStub( {
+					"hibernate.extension": { url=legacyUrl, raw=false },
+					"org.lucee.hibernate.extension": { url=renamedUrl, raw=false }
+				} ) );
+				expect( both.findBundle( "hibernate.extension", "3.5.5.89" ).url ).toBe( legacyUrl );
+				expect( both.getLastLookup().hit ).toBe( "simple" );
+			});
+
 			it( title="counts the time of the renamed lookup for the rename step only", body=function() {
 				var matcher = new BundleLookupMatcherStub( { "org.my.package": { url=variables.jarUrl, raw=true, sleep=60 } } );
 				var service = _service( matcher );

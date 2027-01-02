@@ -79,6 +79,8 @@ export const SAMPLE_INDEX: BundleIndexFile = {
 		"net.sourceforge.jtds": ["jtds"],
 		"image.extension": ["org.lucee.image.extension"],
 		"org.lucee.image.extension": ["image.extension"],
+		"hibernate.extension": ["org.lucee.hibernate.extension"],
+		"org.lucee.hibernate.extension": ["hibernate.extension"],
 	},
 	bundles: {
 		"redis.extension": {
@@ -120,6 +122,18 @@ export const SAMPLE_INDEX: BundleIndexFile = {
 				url: "https://maven.lucee-services.com/org/lucee/org.lucee.image.extension/2.0.0.33/org.lucee.image.extension-2.0.0.33.jar",
 				source: "lucee-services",
 				liveStatus: 302,
+			},
+		},
+		"hibernate.extension": {
+			"3.5.5.89": {
+				status: "resolved",
+				url: "https://maven.lucee-services.com/org/lucee/hibernate.extension/3.5.5.89/hibernate.extension-3.5.5.89.jar",
+			},
+		},
+		"org.lucee.hibernate.extension": {
+			"5.6.15.24": {
+				status: "resolved",
+				url: "https://repo1.maven.org/maven2/org/lucee/hibernate-extension/5.6.15.24/hibernate-extension-5.6.15.24.jar",
 			},
 		},
 		"lucee.image.extension": {

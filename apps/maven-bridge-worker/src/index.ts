@@ -7,6 +7,8 @@ import { BridgeRegistry } from "./registry";
 import { ChecksumStore } from "./checksum";
 import { PRERELEASE_CLEANUP_CRON, formatCleanupSummary, runPrereleaseCleanup } from "./prerelease-cleanup";
 import { RuntimeIo, USER_AGENT } from "./store";
+import type { ProxyContext } from "./proxy";
+import { hibernateAliasResponse, hibernateAliasVersion } from "./hibernate-alias";
 
 const TEXT = "text/plain; charset=utf-8";
 const HEALTH_PATHS = ["/health", "/healthcheck", "/health.cfm"];
@@ -83,29 +85,32 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
 	if (HEALTH_PATHS.includes(path.toLowerCase())) {
 		return healthResponse(registry, flushed);
 	}
-	return invokePath(
-		{
-			registry,
-			config,
-			request,
-			waitUntil: (p) => ctx.waitUntil(p),
-			bucket: io.r2,
-			upstream: io.upstream,
-			checksums: new ChecksumStore(
-				env.BRIDGE_CACHE,
-				{
-					maxBytes: config.checksumMaxBytes,
-					inlineMaxBytes: config.checksumInlineMaxBytes,
-					timeoutSeconds: config.timeout,
-					userAgent: USER_AGENT,
-					upstream: io.upstream
-				},
-				() => io.getGeneration(),
-				(p) => ctx.waitUntil(p)
-			)
-		},
-		path
-	);
+	const context: ProxyContext = {
+		registry,
+		config,
+		request,
+		waitUntil: (p) => ctx.waitUntil(p),
+		bucket: io.r2,
+		upstream: io.upstream,
+		checksums: new ChecksumStore(
+			env.BRIDGE_CACHE,
+			{
+				maxBytes: config.checksumMaxBytes,
+				inlineMaxBytes: config.checksumInlineMaxBytes,
+				timeoutSeconds: config.timeout,
+				userAgent: USER_AGENT,
+				upstream: io.upstream
+			},
+			() => io.getGeneration(),
+			(p) => ctx.waitUntil(p)
+		)
+	};
+	const hibernateVersion = hibernateAliasVersion(path);
+	if (hibernateVersion && (request.method === "GET" || request.method === "HEAD")) {
+		const aliased = await hibernateAliasResponse(request, hibernateVersion, (candidate) => invokePath(context, candidate));
+		if (aliased) return aliased;
+	}
+	return invokePath(context, path);
 }
 
 export default {

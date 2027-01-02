@@ -50,6 +50,23 @@ describe("bundle lookup rules (FORMAT.md)", () => {
 		}
 	});
 
+	it("applies the Hibernate aliases in both directions and keeps exact matches", () => {
+		const renamed = lookupBundle(index, "hibernate.extension", "5.6.15.24");
+		expect(renamed.kind).toBe("resolved");
+		if (renamed.kind === "resolved") {
+			expect(renamed.matchedName).toBe("org.lucee.hibernate.extension");
+			expect(renamed.url).toBe("https://repo1.maven.org/maven2/org/lucee/hibernate-extension/5.6.15.24/hibernate-extension-5.6.15.24.jar");
+		}
+
+		const legacy = lookupBundle(index, "org.lucee.hibernate.extension", "3.5.5.89");
+		expect(legacy.kind).toBe("resolved");
+		if (legacy.kind === "resolved") expect(legacy.matchedName).toBe("hibernate.extension");
+
+		const exact = lookupBundle(index, "hibernate.extension", "3.5.5.89");
+		expect(exact.kind).toBe("resolved");
+		if (exact.kind === "resolved") expect(exact.matchedName).toBe("hibernate.extension");
+	});
+
 	it("applies rename (- <-> .) and does NOT re-apply aliases after rename", () => {
 		expect(renameBundleName("lucee-image-extension")).toBe("lucee.image.extension");
 		expect(renameBundleName("lucee.image.extension")).toBe("lucee-image-extension");
